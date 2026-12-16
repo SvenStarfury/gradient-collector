@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Gradient collector</title>
+<meta name="description" content="A gradient collector and color ramp editor. Open a folder of screenshots, view one large, then Shift-click colors in order or drag a line across the image, and the colors land on a Blender-style color ramp with draggable stops, interpolation modes and an HSV wheel color picker. Name and hashtag gradients into a searchable collection, and copy them as CSS, hex codes, JSON or a Blender Python snippet. Like an eyedropper, gradient picker and swatch library in one.">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Inter:wght@400;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css">
+</head><body>
+<div id="top"></div>
+<header><h1>Gradient collector</h1><p>Open a folder of screenshots, then <kbd>Shift</kbd>-click or <kbd>Space</kbd>-click colors in order, or drag a line across a blend. The colors land on a ramp you can shape, name, tag and keep.</p></header>
+<div class="work" id="work">
+<section class="pn" aria-label="Screenshot viewer">
+<div class="hd2"><div class="row"><label class="btn" for="files">Open images</label><input id="files" type="file" accept="image/*" multiple hidden><label class="btn" for="dir">Open folder</label><input id="dir" type="file" webkitdirectory multiple hidden></div>
+<div class="row"><button id="prev" aria-label="Previous image" disabled>‹</button><span id="cnt" class="note mono">Sample</span><button id="next" aria-label="Next image" disabled>›</button><button id="big" aria-pressed="false" title="Give the viewer the full width">Expand</button></div></div>
+<div id="strip" hidden></div>
+<div id="drop"><div id="stage"><canvas id="pic" width="900" height="560"></canvas><svg id="ov" viewBox="0 0 900 560" preserveAspectRatio="none" aria-label="Image, drag to sample a line, Shift-click to pick colors"><line id="ln" stroke="#fff" stroke-width="3" vector-effect="non-scaling-stroke"/><line id="ln2" stroke="#111" stroke-width="1" vector-effect="non-scaling-stroke" stroke-dasharray="4 4"/><g id="dots"></g><circle class="h" id="hA" data-k="A"/><circle class="h" id="hB" data-k="B"/></svg></div></div>
+<canvas id="raw" width="400" height="1" aria-label="Raw colors along the line"></canvas>
+<div class="row"><div class="seg" id="mode" role="group" aria-label="Click mode"><button data-m="line" aria-pressed="true">Drag a line</button><button data-m="pick" aria-pressed="false">Click colors</button></div><button id="clr" hidden>Clear picks</button>
+<label class="f">Line stops <span class="row"><input id="k" class="s" type="range" min="2" max="16" value="5"><b id="kv" class="mono">5</b></span></label><label class="f">Sample size <span class="row"><input id="wid" class="s" type="range" min="0" max="30" value="4"><b id="wv" class="mono">4</b></span></label><button id="auto" title="Find the line with the most color change">Auto line</button></div>
+<p class="note" id="srcnote">Sample image. Hold <kbd>Shift</kbd> or <kbd>Space</kbd> and click colors 1, 2, 3… to build a ramp in that order, or drag across the image to read the blend along a line. You can also paste with <kbd>Ctrl V</kbd> or drop files or a folder anywhere.</p>
+</section>
+<section class="pn" aria-label="Color ramp editor">
+<div class="hd2"><h2>Color ramp</h2><div class="row"><button id="undo" title="Undo (Ctrl+Z)">↶ Undo</button><button id="redo" title="Redo (Ctrl+Shift+Z)">↷ Redo</button></div></div>
+<div class="row"><button id="add" title="Add a stop in the widest gap">+ Add</button><button id="del" title="Remove the selected stop (Delete)">− Remove</button><button id="flip">⇄ Flip</button><button id="even">Distribute</button>
+<select id="interp" aria-label="Interpolation"><option value="linear">Linear</option><option value="ease">Ease</option><option value="cardinal">Cardinal</option><option value="bspline">B-Spline</option><option value="constant">Constant</option></select>
+<select id="space" aria-label="Color space"><option value="oklab">OKLab</option><option value="srgb">sRGB</option><option value="linear">Linear RGB</option></select></div>
+<div id="rampw"><canvas id="ramp" height="72" aria-label="Gradient preview, click to add a stop"></canvas><div id="hds"></div>
+<div id="cp" hidden role="dialog" aria-label="Color picker"><div class="cpw"><canvas id="wh" width="380" height="380" aria-label="Hue and saturation wheel"></canvas><canvas id="vb" width="48" height="380" aria-label="Value"></canvas></div>
+<div class="hd2"><div class="seg" id="cpm"><button data-m="rgb" aria-pressed="false">RGB</button><button data-m="hsv" aria-pressed="true">HSV</button></div><button id="cpx">Done</button></div><div id="sl"></div>
+<label class="sr" style="grid-template-columns:40px minmax(0,1fr)"><span>Hex</span><input id="cph" type="text" class="mono" maxlength="7" spellcheck="false"></label></div></div>
+<div class="flds"><label class="f">Stop <b id="si" class="mono" style="min-height:40px;display:flex;align-items:center;color:var(--ink)">1 of 2</b></label><label class="f" for="pos">Position<input id="pos" type="number" min="0" max="1" step="0.01" class="mono"></label><label class="f" for="sw">Color<button id="sw" aria-label="Open color picker"></button></label><label class="f" for="hex">Hex<input id="hex" type="text" class="mono" maxlength="7" spellcheck="false"></label></div>
+<div class="flds" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr))"><label class="f" for="nm">Name<input id="nm" type="text" placeholder="Name this gradient"></label><label class="f" for="tags">Tags<input id="tags" type="text" class="mono" placeholder="#sunset #warm"></label></div>
+<div class="row"><button id="save" class="pri">Save to collection</button><button id="saven" hidden>Save as new</button><span id="src" class="note"></span></div>
+<div class="hd2"><div class="tabs" id="tabs"><button data-t="css" aria-pressed="true">CSS</button><button data-t="hex" aria-pressed="false">Hex</button><button data-t="py" aria-pressed="false">Blender</button><button data-t="json" aria-pressed="false">JSON</button></div><button id="copy">Copy</button></div>
+<pre id="out"></pre>
+<div class="row"><input id="imp" type="text" placeholder="Paste hex codes or a CSS gradient" aria-label="Import colors" style="flex:1 1 200px" class="mono"><button id="impb">Import</button></div>
+</section>
+</div>
+<section class="lib" aria-label="Collection">
+<div class="hd2"><h2>Collection</h2><div class="row"><input id="q" type="search" placeholder="Search name, tag or hex" aria-label="Search collection"><span id="n" class="note"></span></div></div>
+<div id="tagf" aria-label="Filter by tag"></div>
+<h3>Yours</h3><div class="grid" id="mine"></div>
+<h3 id="preh">Mindful Palettes by Alex Cristache, as presets</h3><div class="grid" id="pre"></div>
+</section>
+<div id="toast" role="status"></div>
+<script src="app.js"></script></body></html>
