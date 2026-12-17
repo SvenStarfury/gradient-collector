@@ -1,0 +1,8 @@
+// Cloudflare Workers config: serves this folder as static assets. No build step.
+{
+  "name": "gradient-collector",
+  "compatibility_date": "2026-12-10",
+  "assets": {
+    "directory": "."
+  }
+}
