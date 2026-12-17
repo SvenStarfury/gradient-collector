@@ -13,6 +13,7 @@ Everything runs in the browser. Images never leave your machine, and saved gradi
 - `index.html`: the page
 - `styles.css`: all styles
 - `app.js`: all logic (plain JavaScript, no dependencies)
+- `wrangler.jsonc`: Cloudflare deploy config
 
 There is no build step.
 
@@ -26,15 +27,14 @@ python3 -m http.server 8000
 
 Then open http://localhost:8000. (Opening `index.html` directly also mostly works, but a local server avoids browser file restrictions.)
 
-## Deploy on Cloudflare Pages
+## Deploy on Cloudflare
 
-Connect this repo in Cloudflare Pages with:
+The site deploys as a Cloudflare Worker that serves this folder as static assets. `wrangler.jsonc` holds the config and `.assetsignore` lists files that are not uploaded. In Cloudflare's Workers Builds settings for this repo:
 
-- Framework preset: None
 - Build command: leave empty
-- Build output directory: `/`
+- Deploy command: `npx wrangler deploy`
 
-Every push to `main` then redeploys the site.
+Every push to `main` then redeploys the site, and each pull request gets a preview build.
 
 ## Credits
 
