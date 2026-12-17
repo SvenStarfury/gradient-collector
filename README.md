@@ -8,11 +8,16 @@ Press **Preview** in the collection (or the <kbd>P</kbd> key) for a full screen 
 
 Everything runs in the browser. Images never leave your machine, and saved gradients live in the browser's `localStorage`.
 
+## Color categories
+
+Every gradient is sorted into color buckets automatically: Warm, Cool, Warm + cool, Monochrome, Vibrant, Pastel and Dark. The sorting reads the gradient's colors in OKLCH (lightness, chroma and hue), so it updates as you edit a ramp. Filter the collection by bucket with the chips above the tags. In the editor, click a category to set it by hand; that choice is saved with the gradient, and Reset to auto hands it back to the colors. The rules live in `categories.js` if you want to tune the thresholds.
+
 ## Files
 
 - `index.html`: the page
 - `styles.css`: all styles
 - `app.js`: all logic (plain JavaScript, no dependencies)
+- `categories.js`: the automatic color categories
 
 There is no build step.
 
