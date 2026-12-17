@@ -60,3 +60,16 @@ export function wireSheets() {
   document.addEventListener('click', e => { const c = e.target.closest('[data-close]'); if (c) sheet(c.dataset.close, false); const o = e.target.closest('[data-open]'); if (o) sheet(o.dataset.open, true); });
   document.querySelectorAll('.modal').forEach(m => m.addEventListener('pointerdown', e => { if (e.target === m) sheet(m.id, false); }));
 }
+
+// In-page prompt and confirm (native dialogs are blocked in some frames). Resolves to the text, true, or null.
+export function ask(label, value = '', ok = 'ok') {
+  return new Promise(res => {
+    const m = document.createElement('div'); m.className = 'modal'; const input = value !== null;
+    m.innerHTML = `<form class="dlg" role="dialog" aria-label="${esc(label)}"><b>${esc(label)}</b>${input ? `<input type="text" value="${esc(value)}">` : ''}<div class="row"><button type="submit" class="pri">${esc(ok)}</button><button type="button" data-no>cancel</button></div></form>`;
+    document.body.appendChild(m); const f = m.querySelector('form'), i = m.querySelector('input'); (i || f.querySelector('button')).focus(); i?.select();
+    const done = v => { m.remove(); res(v); };
+    f.onsubmit = e => { e.preventDefault(); done(input ? i.value.trim() || null : true); };
+    m.querySelector('[data-no]').onclick = () => done(null); m.addEventListener('keydown', e => { if (e.key === 'Escape') { e.stopPropagation(); done(null); } });
+    m.addEventListener('pointerdown', e => { if (e.target === m) done(null); });
+  });
+}

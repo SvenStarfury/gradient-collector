@@ -4,7 +4,7 @@ import { css, hexlab, newGrade } from './grade.js';
 import { measure, buckets, likeness, autoName, BUCKETS } from './auto.js';
 import { PRE } from './presets.js';
 import { S, commit, uid, norm, saveSettings } from './store.js';
-import { $, esc, say, scrub, sheet, copyText, download } from './ui.js';
+import { $, esc, say, scrub, sheet, copyText, download, ask } from './ui.js';
 import { load as loadEd, save as saveEd, isMine, allTags, hooks } from './editor.js';
 
 const PREN = PRE.map(norm);
@@ -192,11 +192,11 @@ export function initLibrary() {
   $('sort').onchange = e => { L.sort = e.target.value; L.dir = 1; keepView(); render(); if (L.sort === 'like') say('Sorted by likeness to the gradient in the editor'); };
   $('sdir').onclick = () => { L.dir *= -1; keepView(); render(); };
   $('minst').onchange = e => { L.minSt = +e.target.value; keepView(); render(); };
-  $('views').onclick = e => { if (e.target.closest('#newcol')) { const n = prompt('Name the new collection'); if (n === null) return; const c = newCol(n.trim()); commit(true); L.view = 'c:' + c.id; L.sort = 'custom'; keepView(); render(); return; }
+  $('views').onclick = async e => { if (e.target.closest('#newcol')) { const n = await ask('Name the new collection', '', 'create'); if (n === null) return; const c = newCol(n); commit(true); L.view = 'c:' + c.id; L.sort = 'custom'; keepView(); render(); return; }
     const b = e.target.closest('[data-view]'); if (!b) return; L.view = b.dataset.view; L.sort = L.view.startsWith('c:') ? 'custom' : L.sort === 'custom' ? 'new' : L.sort; L.dir = 1; keepView(); render(); };
   $('filt').onclick = e => { const b = e.target.closest('[data-f]'); if (!b) return; L.filt = L.filt === b.dataset.f ? '' : b.dataset.f; render(); };
-  $('colren').onclick = () => { const c = col(), n = prompt('Rename collection', c.name); if (n && n.trim()) { c.name = n.trim(); commit(true); render(); } };
-  $('coldel').onclick = () => { const c = col(); if (!confirm(`Delete the collection "${c.name}"? The gradients stay in your library.`)) return; S.cols = S.cols.filter(x => x !== c); L.view = 'all'; commit(true); render(); say('Collection deleted. Ctrl+Z brings it back'); };
+  $('colren').onclick = async () => { const c = col(), n = await ask('Rename collection', c.name, 'rename'); if (n) { c.name = n; commit(true); render(); } };
+  $('coldel').onclick = async () => { const c = col(); if (!await ask(`Delete the collection "${c.name}"? The gradients stay in your library.`, null, 'delete')) return; S.cols = S.cols.filter(x => x !== c); L.view = 'all'; commit(true); render(); say('Collection deleted. Ctrl+Z brings it back'); };
   $('colexp').onclick = () => { const c = col(); download(c.name.replace(/[^\w -]/g, '') + '.hexlab.json', colJSON(c)); };
   $('colcopy').onclick = () => copyText(colJSON(col()), 'Copied HexLab JSON');
   document.addEventListener('click', e => {
