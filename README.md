@@ -4,7 +4,9 @@ A small browser tool for collecting color gradients from screenshots.
 
 Open a folder of images, then drag a line across a blend or Shift-click colors in order. The colors land on a Blender-style color ramp with draggable stops, several interpolation modes (linear, ease, cardinal, B-spline, constant), OKLab / sRGB / linear RGB blending and an HSV wheel picker. Name and tag gradients into a searchable collection, and copy them out as CSS, hex codes, JSON or a Blender Python snippet that builds a Color Ramp node.
 
-Everything runs in the browser. Images never leave your machine, and saved gradients live in the browser's `localStorage`.
+Rate any gradient, presets included, from one to five stars, and sort the collection by stars. Press **Rank** to see your own gradients plus every starred preset as one list, then drag them (or use the arrow keys on the handle) into order from favorite to least favorite. The collection can also be sorted by that ranking.
+
+Everything runs in the browser. Images never leave your machine, and saved gradients, ratings and your ranking live in the browser's `localStorage`.
 
 ## Files
 

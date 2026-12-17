@@ -183,10 +183,13 @@ $('k').oninput=e=>{$('kv').textContent=e.target.value;if(!st.picks.length)extrac
 $('wid').oninput=e=>{$('wv').textContent=e.target.value;if(!st.picks.length)extract()};$('wid').onchange=commit;
 // collection
 let mine=[],db=null,col=null,tagOn='';try{mine=JSON.parse(localStorage.getItem('gc-saved')||'[]')}catch{}
-const item=(g,own)=>`<div class="it"><button class="gr" data-id="${esc(g.id)}" style="background:${bg(g)}" title="${esc(g.src||'')}" aria-label="Load ${esc(g.name)}"><span>${esc(g.name)}${(g.tags||[]).length?`<i>${g.tags.map(t=>'#'+esc(t)).join(' ')}</i>`:''}</span></button>${own?`<button class="x" data-x="${esc(g.id)}" aria-label="Delete ${esc(g.name)}">×</button>`:''}</div>`;
+const item=(g,own,no)=>`<div class="it${no?' rk':''}" data-id="${esc(g.id)}">${no?`<button class="hd" aria-label="Move ${esc(g.name)}, number ${no}. Use the up and down arrow keys" title="Drag to reorder">⠿</button><b class="no mono">${no}</b>`:''}<button class="gr" data-id="${esc(g.id)}" style="background:${bg(g)}" title="${esc(g.src||'')}" aria-label="Load ${esc(g.name)}"><span>${esc(g.name)}${(g.tags||[]).length?`<i>${g.tags.map(t=>'#'+esc(t)).join(' ')}</i>`:''}</span></button>${starRow(g,own)}${own?`<button class="x" data-x="${esc(g.id)}" aria-label="Delete ${esc(g.name)}">×</button>`:''}</div>`;
 function lib(){const q=$('q').value.trim().toLowerCase().replace(/^#/,''),m=g=>(!tagOn||(g.tags||[]).includes(tagOn))&&(!q||g.name.toLowerCase().includes(q)||(g.tags||[]).some(t=>t.includes(q))||g.stops.some(s=>s.c.toLowerCase().includes(q)));
 const tags=[...new Set([...mine.flatMap(g=>g.tags||[]),'mindful'])].sort();$('tagf').innerHTML=tags.map(t=>`<button data-tag="${esc(t)}" aria-pressed="${t===tagOn}">#${esc(t)}</button>`).join('');
-const a=mine.filter(m),b=PRE.filter(m);$('mine').innerHTML=a.length?a.map(g=>item(g,1)).join(''):`<p class="note">${mine.length?'None of yours match.':'Nothing saved yet. Name a ramp, add a few tags and press Save to collection.'}</p>`;$('pre').innerHTML=b.map(g=>item(g,0)).join('');$('preh').hidden=!b.length;$('n').textContent=(a.length+b.length)+' shown'}
+if(ranking){const full=ranked(pool()),a=full.filter(m),pos=new Map(full.map((g,i)=>[g.id,i+1]));$('mineh').textContent='Your ranking, favorite first';$('mine').classList.add('rkl');
+$('mine').innerHTML=a.length?a.map(g=>item(g,mine.includes(g),pos.get(g.id))).join(''):`<p class="note">${full.length?'Nothing in your ranking matches.':'Nothing to rank yet. Save a gradient or star a preset and it joins the ranking.'}</p>`;$('pre').innerHTML='';$('preh').hidden=true;$('n').textContent=a.length+' shown';return}
+$('mineh').textContent='Yours';$('mine').classList.remove('rkl');
+const a=order(mine.filter(m)),b=order(PRE.filter(m));$('mine').innerHTML=a.length?a.map(g=>item(g,1)).join(''):`<p class="note">${mine.length?'None of yours match.':'Nothing saved yet. Name a ramp, add a few tags and press Save to collection.'}</p>`;$('pre').innerHTML=b.map(g=>item(g,0)).join('');$('preh').hidden=!b.length;$('n').textContent=(a.length+b.length)+' shown'}
 $('q').oninput=lib;$('tagf').onclick=e=>{const b=e.target.closest('[data-tag]');if(!b)return;tagOn=tagOn===b.dataset.tag?'':b.dataset.tag;lib()};
 const valid=g=>g&&typeof g.id==='string'&&typeof g.name==='string'&&Array.isArray(g.stops)&&g.stops.length>1&&g.stops.every(s=>typeof s.p==='number'&&/^#[0-9A-F]{6}$/i.test(s.c))&&TO[g.space]&&['linear','ease','cardinal','bspline','constant'].includes(g.interp)&&(!g.tags||Array.isArray(g.tags));
 function persist(){try{localStorage.setItem('gc-saved',JSON.stringify(mine))}catch{}}
@@ -199,6 +202,33 @@ const b=e.target.closest('.gr');if(!b)return;const g=mine.find(g=>g.id===b.datas
 (async()=>{try{if(!window.claude?.use)return;const[d,u]=await Promise.all([claude.use('db'),claude.use('user')]);if(!d||!u)return;const uid=await u.id();if(!uid)return;db=d;col='data/users/'+uid;
 db.collection(col).onSnapshot(s=>{if(s.metadata?.fromCache&&!s.docs.length)return;const rows=s.docs.map(x=>x.data()).filter(valid);
 const ids=new Set(rows.map(r=>r.id)),local=mine.filter(g=>!ids.has(g.id));if(!s.metadata?.fromCache)local.forEach(g=>db.doc(col+'/'+g.id).set(g).catch(()=>{}));mine=[...rows,...local].sort((a,b)=>(b.t||0)-(a.t||0));persist();lib();render()},()=>{})}catch{}})();
+// ratings and ranking: stars and the favorite-first order are kept per gradient id, presets included
+let stars={},rank=[],sortBy='new',ranking=false;
+try{stars=JSON.parse(localStorage.getItem('gc-stars')||'{}')||{}}catch{}try{rank=JSON.parse(localStorage.getItem('gc-rank')||'[]')||[]}catch{}try{sortBy=localStorage.getItem('gc-sort')||'new'}catch{}
+const keepRk=()=>{try{localStorage.setItem('gc-stars',JSON.stringify(stars));localStorage.setItem('gc-rank',JSON.stringify(rank));localStorage.setItem('gc-sort',sortBy)}catch{}};
+function starRow(g,own){const n=stars[g.id]||0;return`<div class="stars${own?' own':''}" role="group" aria-label="Rating for ${esc(g.name)}: ${n?n+' of 5':'none'}">${[1,2,3,4,5].map(k=>`<button class="st${k<=n?' on':''}" data-star="${k}" data-sid="${esc(g.id)}" aria-label="${k===n?'Clear rating':'Rate '+k+' of 5'}" title="${k===n?'Click again to clear':k+' of 5'}">★</button>`).join('')}</div>`}
+// the ranking holds your own gradients plus any preset you have starred
+const pool=()=>[...mine,...PRE.filter(g=>stars[g.id])];
+function ranked(list){const ix=new Map(rank.map((id,i)=>[id,i]));return[...list].sort((a,b)=>{const ia=ix.get(a.id)??Infinity,ib=ix.get(b.id)??Infinity;return ia!==ib?ia-ib:(stars[b.id]||0)-(stars[a.id]||0)||(b.t||0)-(a.t||0)})}
+const order=list=>sortBy==='stars'?[...list].sort((a,b)=>(stars[b.id]||0)-(stars[a.id]||0)):sortBy==='rank'?ranked(list):list;
+// put the visible (possibly filtered) items in their new order, keeping hidden items where they were
+function applyOrder(ids){const full=ranked(pool()).map(g=>g.id),vis=new Set(ids),slots=full.map((id,i)=>vis.has(id)?i:-1).filter(i=>i>=0);slots.forEach((s,k)=>full[s]=ids[k]);rank=full;keepRk();lib()}
+const visIds=()=>[...$('mine').querySelectorAll('.it')].map(x=>x.dataset.id);
+const refocus=sel=>requestAnimationFrame(()=>document.querySelector(sel)?.focus());
+$('sort').value=sortBy;$('sort').onchange=e=>{sortBy=e.target.value;keepRk();lib()};
+$('rank').onclick=e=>{ranking=!ranking;e.currentTarget.setAttribute('aria-pressed',ranking);$('sort').disabled=ranking;lib()};
+document.querySelector('.lib').addEventListener('click',e=>{const b=e.target.closest('[data-star]');if(b){const id=b.dataset.sid,k=+b.dataset.star;if(stars[id]===k)delete stars[id];else stars[id]=k;keepRk();lib();refocus(`[data-sid="${CSS.escape(id)}"][data-star="${k}"]`);say(stars[id]?'Rated '+k+' of 5':'Rating cleared');return}
+const x=e.target.closest('[data-x]');if(x){delete stars[x.dataset.x];rank=rank.filter(i=>i!==x.dataset.x);keepRk()}});
+const ml=$('mine');let rd=null;
+ml.addEventListener('pointerdown',e=>{const h=e.target.closest('.hd');if(!h||e.button)return;e.preventDefault();const it=h.closest('.it');rd={it,start:visIds().join(),nums:[...ml.querySelectorAll('.no')].map(n=>n.textContent)};it.classList.add('lift');ml.setPointerCapture(e.pointerId)});
+ml.addEventListener('pointermove',e=>{if(!rd)return;let before=null;for(const x of ml.querySelectorAll('.it')){if(x===rd.it)continue;const r=x.getBoundingClientRect();if(e.clientY<r.top+r.height/2){before=x;break}}
+if(before!==rd.it.nextElementSibling&&before!==rd.it)ml.insertBefore(rd.it,before);[...ml.querySelectorAll('.it')].forEach((x,i)=>{const n=x.querySelector('.no');if(n)n.textContent=rd.nums[i]});
+if(e.clientY<60)scrollBy(0,-12);else if(e.clientY>innerHeight-60)scrollBy(0,12)});
+const rdEnd=()=>{if(!rd)return;const id=rd.it.dataset.id,ids=visIds(),ch=ids.join()!==rd.start;rd.it.classList.remove('lift');rd=null;if(ch){applyOrder(ids);say('Moved to number '+(ranked(pool()).findIndex(g=>g.id===id)+1))}else lib()};
+ml.addEventListener('pointerup',rdEnd);ml.addEventListener('pointercancel',rdEnd);
+ml.addEventListener('keydown',e=>{const h=e.target.closest('.hd');if(!h)return;const ids=visIds(),id=h.closest('.it').dataset.id,i=ids.indexOf(id);let j=i;
+if(e.key==='ArrowUp')j=i-1;else if(e.key==='ArrowDown')j=i+1;else if(e.key==='Home')j=0;else if(e.key==='End')j=ids.length-1;else return;e.preventDefault();j=cl(j,0,ids.length-1);if(j===i)return;
+ids.splice(i,1);ids.splice(j,0,id);applyOrder(ids);refocus(`.it[data-id="${CSS.escape(id)}"] .hd`)});
 // boot
 sample();
 let draft=null;try{draft=JSON.parse(localStorage.getItem('gc-draft'))}catch{}
