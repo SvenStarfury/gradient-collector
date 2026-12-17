@@ -78,3 +78,5 @@ h3{font:600 14px Inter,sans-serif;color:var(--mut);margin:8px 0 0}
 #toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 18px;border-radius:10px;opacity:0;transition:opacity .2s;pointer-events:none;z-index:9}
 @media(prefers-reduced-motion:reduce){#toast{transition:none}}
 .gr:has(em) span{max-width:calc(50% - 14px)}.gr em{max-width:calc(50% - 20px);overflow:hidden;text-overflow:ellipsis}.gr em.own{max-width:calc(50% - 62px)}
+#catf button,#cats button{touch-action:manipulation}
+@media(pointer:coarse){#catf button,#cats button{min-height:44px}}
