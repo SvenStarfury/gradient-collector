@@ -37,10 +37,14 @@
 </section>
 </div>
 <section class="lib" aria-label="Collection">
-<div class="hd2"><h2>Collection</h2><div class="row"><input id="q" type="search" placeholder="Search name, tag or hex" aria-label="Search collection"><span id="n" class="note"></span></div></div>
+<div class="hd2"><h2>Collection</h2><div class="row"><input id="q" type="search" placeholder="Search name, tag or hex" aria-label="Search collection"><span id="n" class="note"></span><button id="pv" title="Show the collection full screen (P)">⛶ Preview</button></div></div>
 <div id="tagf" aria-label="Filter by tag"></div>
 <h3>Yours</h3><div class="grid" id="mine"></div>
 <h3 id="preh">Mindful Palettes by Alex Cristache, as presets</h3><div class="grid" id="pre"></div>
 </section>
+<div id="pvw" hidden role="dialog" aria-modal="true" aria-label="Full screen preview">
+<div class="pvh"><div class="row"><button id="pvp" aria-label="Previous page">‹</button><span id="pvn" class="mono" aria-live="polite"></span><button id="pvnx" aria-label="Next page">›</button><span class="note"><kbd>←</kbd> <kbd>→</kbd> or scroll to page, click one to load it</span></div>
+<div class="row"><button id="pvl" aria-pressed="true" title="Show names (L)">Names</button><button id="pvx" title="Close (Esc)">Close</button></div></div>
+<div id="pvg"></div></div>
 <div id="toast" role="status"></div>
 <script src="app.js"></script></body></html>

@@ -4,6 +4,8 @@ A small browser tool for collecting color gradients from screenshots.
 
 Open a folder of images, then drag a line across a blend or Shift-click colors in order. The colors land on a Blender-style color ramp with draggable stops, several interpolation modes (linear, ease, cardinal, B-spline, constant), OKLab / sRGB / linear RGB blending and an HSV wheel picker. Name and tag gradients into a searchable collection, and copy them out as CSS, hex codes, JSON or a Blender Python snippet that builds a Color Ramp node.
 
+Press **Preview** in the collection (or the <kbd>P</kbd> key) for a full screen view of whatever the search and tag filter show: big tiles, three columns on a desktop, 12 to 15 to a page. Arrow keys, Page Up/Down or the scroll wheel turn pages, <kbd>L</kbd> hides the names, <kbd>Esc</kbd> closes, and clicking a tile loads it into the ramp editor.
+
 Everything runs in the browser. Images never leave your machine, and saved gradients live in the browser's `localStorage`.
 
 ## Files
