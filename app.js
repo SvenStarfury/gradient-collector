@@ -202,7 +202,7 @@ db.collection(col).onSnapshot(s=>{if(s.metadata?.fromCache&&!s.docs.length)retur
 const ids=new Set(rows.map(r=>r.id)),local=mine.filter(g=>!ids.has(g.id));if(!s.metadata?.fromCache)local.forEach(g=>db.doc(col+'/'+g.id).set(g).catch(()=>{}));mine=[...rows,...local].sort((a,b)=>(b.t||0)-(a.t||0));persist();lib();render()},()=>{})}catch{}})();
 // full screen preview: the filtered collection as big tiles, paged, 3 columns on desktop
 const pvw=$('pvw'),pvg=$('pvg');
-function pvGrid(){const w=innerWidth,h=innerHeight,c=w>=900?3:w>=560?2:1,r=c===1?Math.max(3,Math.floor(h/150)):h>=820?5:4;return[c,r]}
+function pvGrid(){const w=innerWidth,h=innerHeight,c=w>=900?3:w>=560?2:1,r=c===1?Math.max(3,Math.floor(h/110)):h>=820?5:4;return[c,r]}
 function pvDraw(){const[c,r]=pvGrid(),per=c*r,pages=Math.max(1,Math.ceil(shown.length/per));pvPage=cl(pvPage,0,pages-1);pvg.style.setProperty('--c',c);pvg.style.setProperty('--r',r);
 pvg.innerHTML=shown.length?shown.slice(pvPage*per,pvPage*per+per).map(g=>item(g,0)).join(''):'<p class="note">Nothing matches the current search.</p>';
 $('pvn').textContent=`${pvPage+1} / ${pages}`;$('pvp').disabled=pvPage<1;$('pvnx').disabled=pvPage>=pages-1}
@@ -213,7 +213,11 @@ $('pv').onclick=pvOpen;$('pvx').onclick=pvClose;$('pvp').onclick=()=>pvGo(-1);$(
 $('pvl').onclick=e=>{const on=e.currentTarget.getAttribute('aria-pressed')!=='true';e.currentTarget.setAttribute('aria-pressed',on);pvw.classList.toggle('nol',!on)};
 let pvFs=false;document.addEventListener('fullscreenchange',()=>{if(document.fullscreenElement===pvw)pvFs=true;else if(pvFs){pvFs=false;pvClose()}});
 addEventListener('resize',()=>{if(!pvw.hidden)pvDraw()});
-pvg.addEventListener('click',e=>{const b=e.target.closest('.gr');if(!b)return;const g=mine.find(g=>g.id===b.dataset.id)||PRE.find(g=>g.id===b.dataset.id);if(!g)return;
+let sw=null,swiped=false;
+pvw.addEventListener('pointerdown',e=>{if(e.pointerType!=='mouse')sw={x:e.clientX,y:e.clientY,id:e.pointerId};swiped=false});
+pvw.addEventListener('pointerup',e=>{if(!sw||e.pointerId!==sw.id)return;const dx=e.clientX-sw.x,dy=e.clientY-sw.y;sw=null;if(Math.max(Math.abs(dx),Math.abs(dy))<50)return;swiped=true;pvGo((Math.abs(dx)>Math.abs(dy)?dx:dy)<0?1:-1)});
+pvw.addEventListener('pointercancel',()=>{sw=null});
+pvg.addEventListener('click',e=>{if(swiped){swiped=false;return}const b=e.target.closest('.gr');if(!b)return;const g=mine.find(g=>g.id===b.dataset.id)||PRE.find(g=>g.id===b.dataset.id);if(!g)return;
 st=JSON.parse(JSON.stringify({name:g.name,tags:g.tags||[],interp:g.interp,space:g.space,stops:g.stops,id:mine.includes(g)?g.id:null,picks:[]}));sel=0;commit();render();drawLine();pvClose();say('Loaded '+g.name)});
 let pvT=0;pvw.addEventListener('wheel',e=>{e.preventDefault();const t=Date.now();if(Math.abs(e.deltaY)<20||t-pvT<450)return;pvT=t;pvGo(e.deltaY>0?1:-1)},{passive:false});
 document.addEventListener('keydown',e=>{if(pvw.hidden){if((e.key==='p'||e.key==='P')&&!e.target.matches?.('input,select,textarea')&&!e.ctrlKey&&!e.metaKey&&!e.altKey)pvOpen();return}
