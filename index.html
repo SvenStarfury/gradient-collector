@@ -30,6 +30,7 @@
 <label class="sr" style="grid-template-columns:40px minmax(0,1fr)"><span>Hex</span><input id="cph" type="text" class="mono" maxlength="7" spellcheck="false"></label></div></div>
 <div class="flds"><label class="f">Stop <b id="si" class="mono" style="min-height:40px;display:flex;align-items:center;color:var(--ink)">1 of 2</b></label><label class="f" for="pos">Position<input id="pos" type="number" min="0" max="1" step="0.01" class="mono"></label><label class="f" for="sw">Color<button id="sw" aria-label="Open color picker"></button></label><label class="f" for="hex">Hex<input id="hex" type="text" class="mono" maxlength="7" spellcheck="false"></label></div>
 <div class="flds" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr))"><label class="f" for="nm">Name<input id="nm" type="text" placeholder="Name this gradient"></label><label class="f" for="tags">Tags<input id="tags" type="text" class="mono" placeholder="#sunset #warm"></label></div>
+<div class="f" id="catw" role="group" aria-labelledby="catl"><span id="catl">Categories <span id="catm"></span></span><div class="row" id="cats"></div></div>
 <div class="row"><button id="save" class="pri">Save to collection</button><button id="saven" hidden>Save as new</button><span id="src" class="note"></span></div>
 <div class="hd2"><div class="tabs" id="tabs"><button data-t="css" aria-pressed="true">CSS</button><button data-t="hex" aria-pressed="false">Hex</button><button data-t="py" aria-pressed="false">Blender</button><button data-t="json" aria-pressed="false">JSON</button></div><button id="copy">Copy</button></div>
 <pre id="out"></pre>
@@ -38,9 +39,11 @@
 </div>
 <section class="lib" aria-label="Collection">
 <div class="hd2"><h2>Collection</h2><div class="row"><input id="q" type="search" placeholder="Search name, tag or hex" aria-label="Search collection"><span id="n" class="note"></span></div></div>
+<div id="catf" role="group" aria-label="Filter by color category"></div>
 <div id="tagf" aria-label="Filter by tag"></div>
 <h3>Yours</h3><div class="grid" id="mine"></div>
 <h3 id="preh">Mindful Palettes by Alex Cristache, as presets</h3><div class="grid" id="pre"></div>
 </section>
 <div id="toast" role="status"></div>
+<script src="categories.js"></script>
 <script src="app.js"></script></body></html>

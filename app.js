@@ -52,6 +52,10 @@ for p, c in stops[1:-1]:
     els.new(p).color = c
 `}
 const json=g=>JSON.stringify({name:g.name||'',tags:g.tags||[],interpolation:g.interp,space:g.space,stops:sorted(g.stops).map(s=>({position:+s.p.toFixed(4),color:s.c}))},null,2);
+// color categories (logic in categories.js)
+const catMemo=new Map();
+function catsOf(g){const own=GCcat.clean(g.cats);if(own)return own;const k=g.interp+g.space+g.stops.map(s=>s.p+s.c).join();let v=catMemo.get(k);if(!v){v=GCcat.auto(bake(g,24).map(s=>s.c));if(catMemo.size>500)catMemo.clear();catMemo.set(k,v)}return v}
+function catUI(){const on=catsOf(st),man=!!GCcat.clean(st.cats);$('cats').innerHTML=GCcat.LIST.map(c=>`<button data-cat="${c.id}" aria-pressed="${on.includes(c.id)}" title="${c.hint}">${c.label}</button>`).join('')+(man?'<button id="catauto" class="ln" title="Let the colors decide again">Reset to auto</button>':'');$('catm').textContent=man?'· set by you':'· auto from colors'}
 const parseTags=t=>[...new Set(t.split(/[\s,]+/).map(x=>x.replace(/^#+/,'').toLowerCase().replace(/[^\p{L}\p{N}_-]/gu,'')).filter(Boolean))];
 // state
 let st={name:'',tags:[],interp:'linear',space:'oklab',stops:[{p:0,c:'#1B2350'},{p:1,c:'#FFB27A'}],id:null,picks:[]},sel=0,hist=[],hi=-1,tab='css',srcName='';
@@ -67,8 +71,8 @@ if(document.activeElement!==$('pos'))$('pos').value=s.p.toFixed(3);$('sw').style
 function out(){$('out').textContent=tab==='css'?'background: '+css(st)+';':tab==='hex'?sorted(st.stops).map(s=>s.c).join('\n'):tab==='py'?py(st):json(st)}
 const isMine=()=>mine.some(g=>g.id===st.id);
 function render(){$('interp').value=st.interp;$('space').value=st.space;if(document.activeElement!==$('nm'))$('nm').value=st.name;if(document.activeElement!==$('tags'))$('tags').value=(st.tags||[]).map(t=>'#'+t).join(' ');
-$('save').textContent=isMine()?'Save changes':'Save to collection';$('saven').hidden=!isMine();$('clr').hidden=!st.picks.length;drawRamp();handles();fields();out();if(!$('cp').hidden)cpSync()}
-const live=()=>{drawRamp();fields();out()};
+$('save').textContent=isMine()?'Save changes':'Save to collection';$('saven').hidden=!isMine();$('clr').hidden=!st.picks.length;drawRamp();handles();fields();out();catUI();if(!$('cp').hidden)cpSync()}
+const live=()=>{drawRamp();fields();out();catUI()};
 // ramp handles
 let drag=null,moved=false;
 hds.addEventListener('pointerdown',e=>{const b=e.target.closest('.hs');if(!b)return;sel=+b.dataset.i;drag=b;moved=false;b.setPointerCapture(e.pointerId);hds.querySelectorAll('.hs').forEach(h=>h.classList.toggle('on',h===b));fields();if(!$('cp').hidden)cpOpen()});
@@ -91,12 +95,13 @@ $('hex').onchange=e=>{const v=okHex(e.target.value);if(!v){fields();return}st.st
 $('sw').onclick=()=>$('cp').hidden?cpOpen():cpClose();
 $('nm').oninput=e=>{st.name=e.target.value;out()};$('nm').onchange=commit;
 $('tags').onchange=e=>{st.tags=parseTags(e.target.value);commit();render()};
+$('cats').onclick=e=>{const b=e.target.closest('button');if(!b)return;if(b.id==='catauto')st.cats=null;else{const c=new Set(catsOf(st));c.has(b.dataset.cat)?c.delete(b.dataset.cat):c.add(b.dataset.cat);st.cats=GCcat.clean([...c])}commit();render()};
 $('undo').onclick=()=>go(-1);$('redo').onclick=()=>go(1);
 $('tabs').onclick=e=>{const b=e.target.closest('button');if(!b)return;tab=b.dataset.t;$('tabs').querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',x===b));out()};
 async function copy(t,msg){try{await navigator.clipboard.writeText(t);say(msg)}catch{say('Copy was blocked, select the text instead')}}
 $('copy').onclick=()=>copy($('out').textContent,'Copied '+({css:'CSS',hex:'hex codes',py:'Blender Python',json:'JSON'})[tab]);
 $('impb').onclick=()=>{const t=$('imp').value,m=[...t.matchAll(/#([0-9a-f]{6}|[0-9a-f]{3})\b(?:\s+(-?[\d.]+)%)?/gi)];if(m.length<2){say('Need at least two hex colors');return}
-const ps=m.map(x=>x[2]!=null?cl(parseFloat(x[2])/100):null);st.stops=m.map((x,i)=>({p:ps[i]??i/(m.length-1),c:r2h(h2r(x[1]))}));st.id=null;st.picks=[];sel=0;
+const ps=m.map(x=>x[2]!=null?cl(parseFloat(x[2])/100):null);st.stops=m.map((x,i)=>({p:ps[i]??i/(m.length-1),c:r2h(h2r(x[1]))}));st.id=null;st.picks=[];st.cats=null;sel=0;
 if(/in oklab/i.test(t))st.space='oklab';else if(/linear-gradient/i.test(t))st.space='srgb';st.interp='linear';commit();render();drawLine();$('imp').value='';say('Imported '+m.length+' stops')};
 // Blender-style color picker
 const cp=$('cp'),wh=$('wh'),vb=$('vb');let hv=[0,0,1],cpMode='hsv',wheelImg=null;
@@ -141,9 +146,9 @@ function drawLine(){const{A,B}=line,sc=W/(pic.clientWidth||W),pk=st.picks.length
 $('dots').innerHTML=pk?st.picks.map((q,i)=>`<circle cx="${q.x}" cy="${q.y}" r="${10*sc}" fill="${q.c}" stroke="#fff" stroke-width="3" vector-effect="non-scaling-stroke"/><text x="${q.x+14*sc}" y="${q.y-10*sc}" style="font-size:${14*sc}px;stroke-width:${3*sc}px">${i+1}</text>`).join('')
 :st.stops.map(s=>`<circle cx="${A.x+(B.x-A.x)*s.p}" cy="${A.y+(B.y-A.y)*s.p}" r="${6*sc}" fill="${s.c}" stroke="#fff" stroke-width="2" vector-effect="non-scaling-stroke"/>`).join('');
 const R=$('raw'),x=R.getContext('2d'),im=x.createImageData(400,1),S=pk?bake(st,400).map(s=>h2r(s.c)):samp(400);S.forEach((c,i)=>im.data.set([...c.map(v=>Math.round(v*255)),255],i*4));x.putImageData(im,0,0)}
-function extract(){st.stops=fit(samp(160),+$('k').value);st.interp='linear';st.space='oklab';st.id=null;st.picks=[];st.name='';st.tags=[];sel=Math.min(sel,st.stops.length-1);render();drawLine()}
+function extract(){st.stops=fit(samp(160),+$('k').value);st.interp='linear';st.space='oklab';st.id=null;st.picks=[];st.name='';st.tags=[];st.cats=null;sel=Math.min(sel,st.stops.length-1);render();drawLine()}
 function fromPicks(){const P=st.picks,n=P.length;st.stops=n>1?P.map((q,i)=>({p:+(i/(n-1)).toFixed(4),c:q.c})):[{p:0,c:P[0].c},{p:1,c:P[0].c}];sel=st.stops.length-1}
-function pickAt(p){if(!st.picks.length){st.id=null;st.name='';st.tags=[]}st.picks.push({x:Math.round(p.x),y:Math.round(p.y),c:r2h(avg(p.x,p.y,+$('wid').value))});fromPicks();commit();render();drawLine()}
+function pickAt(p){if(!st.picks.length){st.id=null;st.name='';st.tags=[];st.cats=null}st.picks.push({x:Math.round(p.x),y:Math.round(p.y),c:r2h(avg(p.x,p.y,+$('wid').value))});fromPicks();commit();render();drawLine()}
 function autoLine(){const m=Math.min(W,H)*.04;let best=-1;for(let a=0;a<8;a++){const t=a*Math.PI/8,c=Math.cos(t),s=Math.sin(t),r=Math.min(Math.abs(c)>1e-6?(W/2-m)/Math.abs(c):1e9,Math.abs(s)>1e-6?(H/2-m)/Math.abs(s):1e9),A={x:W/2-c*r,y:H/2-s*r},B={x:W/2+c*r,y:H/2+s*r};
 const L=samp(48,A,B).map(lab);let sc=dist(L[0],L[47]);for(let i=1;i<48;i++){const d=dist(L[i],L[i-1]);sc+=d>.05?-1.5*d:.5*d}if(sc>best){best=sc;line={A,B}}}}
 function setImage(im,name){const s=Math.min(1,1600/Math.max(im.width,im.height));W=Math.max(2,Math.round(im.width*s));H=Math.max(2,Math.round(im.height*s));pic.width=W;pic.height=H;ov.setAttribute('viewBox',`0 0 ${W} ${H}`);px2.drawImage(im,0,0,W,H);px=px2.getImageData(0,0,W,H).data;srcName=name||'';
@@ -182,20 +187,21 @@ const lend=()=>{if(!ld)return;ld=null;if(Math.hypot(line.A.x-line.B.x,line.A.y-l
 $('k').oninput=e=>{$('kv').textContent=e.target.value;if(!st.picks.length)extract()};$('k').onchange=commit;
 $('wid').oninput=e=>{$('wv').textContent=e.target.value;if(!st.picks.length)extract()};$('wid').onchange=commit;
 // collection
-let mine=[],db=null,col=null,tagOn='';try{mine=JSON.parse(localStorage.getItem('gc-saved')||'[]')}catch{}
-const item=(g,own)=>`<div class="it"><button class="gr" data-id="${esc(g.id)}" style="background:${bg(g)}" title="${esc(g.src||'')}" aria-label="Load ${esc(g.name)}"><span>${esc(g.name)}${(g.tags||[]).length?`<i>${g.tags.map(t=>'#'+esc(t)).join(' ')}</i>`:''}</span></button>${own?`<button class="x" data-x="${esc(g.id)}" aria-label="Delete ${esc(g.name)}">×</button>`:''}</div>`;
-function lib(){const q=$('q').value.trim().toLowerCase().replace(/^#/,''),m=g=>(!tagOn||(g.tags||[]).includes(tagOn))&&(!q||g.name.toLowerCase().includes(q)||(g.tags||[]).some(t=>t.includes(q))||g.stops.some(s=>s.c.toLowerCase().includes(q)));
+let mine=[],db=null,col=null,tagOn='',catOn='';try{mine=JSON.parse(localStorage.getItem('gc-saved')||'[]')}catch{}
+const item=(g,own)=>`<div class="it"><button class="gr" data-id="${esc(g.id)}" style="background:${bg(g)}" title="${esc(g.src||'')}" aria-label="Load ${esc(g.name)}"><span>${esc(g.name)}${(g.tags||[]).length?`<i>${g.tags.map(t=>'#'+esc(t)).join(' ')}</i>`:''}</span>${catsOf(g).length?`<em class="cb${own?' own':''}">${catsOf(g).map(GCcat.label).join(' · ')}</em>`:''}</button>${own?`<button class="x" data-x="${esc(g.id)}" aria-label="Delete ${esc(g.name)}">×</button>`:''}</div>`;
+function lib(){const q=$('q').value.trim().toLowerCase().replace(/^#/,''),m=g=>(!tagOn||(g.tags||[]).includes(tagOn))&&(!catOn||catsOf(g).includes(catOn))&&(!q||g.name.toLowerCase().includes(q)||(g.tags||[]).some(t=>t.includes(q))||catsOf(g).some(c=>c.startsWith(q))||g.stops.some(s=>s.c.toLowerCase().includes(q)));
+const all=[...mine,...PRE];$('catf').innerHTML=`<button data-cat="" aria-pressed="${!catOn}">All colors</button>`+GCcat.LIST.map(c=>`<button data-cat="${c.id}" aria-pressed="${c.id===catOn}" title="${c.hint}">${c.label} <small>${all.filter(g=>catsOf(g).includes(c.id)).length}</small></button>`).join('');
 const tags=[...new Set([...mine.flatMap(g=>g.tags||[]),'mindful'])].sort();$('tagf').innerHTML=tags.map(t=>`<button data-tag="${esc(t)}" aria-pressed="${t===tagOn}">#${esc(t)}</button>`).join('');
 const a=mine.filter(m),b=PRE.filter(m);$('mine').innerHTML=a.length?a.map(g=>item(g,1)).join(''):`<p class="note">${mine.length?'None of yours match.':'Nothing saved yet. Name a ramp, add a few tags and press Save to collection.'}</p>`;$('pre').innerHTML=b.map(g=>item(g,0)).join('');$('preh').hidden=!b.length;$('n').textContent=(a.length+b.length)+' shown'}
-$('q').oninput=lib;$('tagf').onclick=e=>{const b=e.target.closest('[data-tag]');if(!b)return;tagOn=tagOn===b.dataset.tag?'':b.dataset.tag;lib()};
-const valid=g=>g&&typeof g.id==='string'&&typeof g.name==='string'&&Array.isArray(g.stops)&&g.stops.length>1&&g.stops.every(s=>typeof s.p==='number'&&/^#[0-9A-F]{6}$/i.test(s.c))&&TO[g.space]&&['linear','ease','cardinal','bspline','constant'].includes(g.interp)&&(!g.tags||Array.isArray(g.tags));
+$('q').oninput=lib;$('catf').onclick=e=>{const b=e.target.closest('[data-cat]');if(!b)return;catOn=catOn===b.dataset.cat?'':b.dataset.cat;lib()};$('tagf').onclick=e=>{const b=e.target.closest('[data-tag]');if(!b)return;tagOn=tagOn===b.dataset.tag?'':b.dataset.tag;lib()};
+const valid=g=>g&&typeof g.id==='string'&&typeof g.name==='string'&&Array.isArray(g.stops)&&g.stops.length>1&&g.stops.every(s=>typeof s.p==='number'&&/^#[0-9A-F]{6}$/i.test(s.c))&&TO[g.space]&&['linear','ease','cardinal','bspline','constant'].includes(g.interp)&&(!g.tags||Array.isArray(g.tags))&&(!g.cats||Array.isArray(g.cats));
 function persist(){try{localStorage.setItem('gc-saved',JSON.stringify(mine))}catch{}}
 async function save(asNew){st.name=$('nm').value.trim()||'Untitled '+(mine.length+1);st.tags=parseTags($('tags').value);const own=!asNew&&isMine();if(!own)st.id='g'+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
-const prev=mine.find(g=>g.id===st.id),g={id:st.id,name:st.name,tags:st.tags,interp:st.interp,space:st.space,stops:sorted(st.stops).map(s=>({p:s.p,c:s.c})),src:prev?.src||srcName,t:Date.now()};
+const prev=mine.find(g=>g.id===st.id),g={id:st.id,name:st.name,tags:st.tags,...(GCcat.clean(st.cats)?{cats:GCcat.clean(st.cats)}:{}),interp:st.interp,space:st.space,stops:sorted(st.stops).map(s=>({p:s.p,c:s.c})),src:prev?.src||srcName,t:Date.now()};
 mine=[g,...mine.filter(x=>x.id!==g.id)];persist();commit();render();lib();say(own?'Updated '+g.name:'Saved '+g.name);if(col)try{await db.doc(col+'/'+g.id).set(g)}catch{say('Saved in this browser only')}}
 $('save').onclick=()=>save(false);$('saven').onclick=()=>save(true);
 document.querySelector('.lib').addEventListener('click',async e=>{const x=e.target.closest('[data-x]');if(x){const id=x.dataset.x;mine=mine.filter(g=>g.id!==id);persist();lib();render();say('Deleted');if(col)try{await db.doc(col+'/'+id).delete()}catch{}return}
-const b=e.target.closest('.gr');if(!b)return;const g=mine.find(g=>g.id===b.dataset.id)||PRE.find(g=>g.id===b.dataset.id);if(!g)return;st=JSON.parse(JSON.stringify({name:g.name,tags:g.tags||[],interp:g.interp,space:g.space,stops:g.stops,id:mine.includes(g)?g.id:null,picks:[]}));if(!mine.includes(g))st.name=g.name;sel=0;commit();render();drawLine();say('Loaded '+g.name)});
+const b=e.target.closest('.gr');if(!b)return;const g=mine.find(g=>g.id===b.dataset.id)||PRE.find(g=>g.id===b.dataset.id);if(!g)return;st=JSON.parse(JSON.stringify({name:g.name,tags:g.tags||[],cats:g.cats||null,interp:g.interp,space:g.space,stops:g.stops,id:mine.includes(g)?g.id:null,picks:[]}));if(!mine.includes(g))st.name=g.name;sel=0;commit();render();drawLine();say('Loaded '+g.name)});
 (async()=>{try{if(!window.claude?.use)return;const[d,u]=await Promise.all([claude.use('db'),claude.use('user')]);if(!d||!u)return;const uid=await u.id();if(!uid)return;db=d;col='data/users/'+uid;
 db.collection(col).onSnapshot(s=>{if(s.metadata?.fromCache&&!s.docs.length)return;const rows=s.docs.map(x=>x.data()).filter(valid);
 const ids=new Set(rows.map(r=>r.id)),local=mine.filter(g=>!ids.has(g.id));if(!s.metadata?.fromCache)local.forEach(g=>db.doc(col+'/'+g.id).set(g).catch(()=>{}));mine=[...rows,...local].sort((a,b)=>(b.t||0)-(a.t||0));persist();lib();render()},()=>{})}catch{}})();
