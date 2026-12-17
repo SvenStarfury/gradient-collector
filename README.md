@@ -19,4 +19,4 @@ A gradient collector and color ramp editor. Static site, plain ES modules, no bu
 
 `index.html`, `styles.css` (HexLab tokens plus components), `app.js` (entry) and `js/`: `color.js` color math, `curve.js` curve math and widget, `grade.js` grade stack and exports, `auto.js` auto tags, names and measures, `store.js` state, storage and undo, `ui.js` scrub fields and sheets, `picker.js`, `editor.js`, `viewer.js`, `library.js`, `presets.js`.
 
-Deployed as static assets with Cloudflare Workers (`wrangler.jsonc`).
+Deployed as static assets with Cloudflare Workers (`wrangler.jsonc`). Vercel can serve it as-is too: no build command, output directory is the repo root.
