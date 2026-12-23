@@ -1,42 +1,72 @@
-// State, local storage and one undo history that covers both the editor and the library.
+// The library, where it is saved, and one undo history for everything in it.
+import { PRE } from './presets.js';
 import { normGrade } from './grade.js';
+
+const KEY = 'gc-lib2';
 const LS = {
   get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch { return d; } },
-  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { } },
+  set(k, v) { try { localStorage.setItem(k, typeof v === 'string' ? v : JSON.stringify(v)); return true; } catch { return false; } },
 };
-export const uid = () => 'g' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
-export const S = {
-  mine: [], cols: [], stars: {}, hidden: {},
-  settings: Object.assign({ theme: 'light', picker: 'auto', pickMode: 'hsv', sampleMode: 'points', pathStyle: 'smooth', stopsFrom: 'exact', k: 5, wid: 4, previewDir: 'vertical', debug: false }, LS.get('gc-settings', {})),
-  ed: null,
-};
-export const norm = g => ({ ...g, tags: g.tags || [], grade: normGrade(g.grade), stops: g.stops.map(s => ({ p: s.p, c: s.c.toUpperCase() })) });
-export function load() {
-  S.mine = LS.get('gc-saved', []).filter(g => g && Array.isArray(g.stops) && g.stops.length > 1).map(norm);
-  S.stars = LS.get('gc-stars', {}) || {};
-  S.cols = LS.get('gc-cols', null);
-  if (!S.cols) { // first run on this version: the old ranking becomes a collection
-    const rank = LS.get('gc-rank', []); S.cols = rank.length ? [{ id: 'c-rank', name: 'Ranking', ids: rank }] : [];
-  }
-  const d = LS.get('gc-draft', null);
-  S.ed = d && Array.isArray(d.stops) && d.stops.length > 1 ? norm({ marks: null, ...d }) : null;
+export const uid = () => 'g' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+
+// A gradient: {id, n, name, tags, stops:[{p,c}], interp, space, grade?}. `old` marks the ones from before the fresh start.
+export const BLENDS = [['smooth', 'smooth'], ['linear', 'linear'], ['ease', 'ease'], ['cardinal', 'cardinal'], ['bspline', 'b-spline'], ['constant', 'steps']];
+const known = v => BLENDS.some(([k]) => k === v) ? v : 'smooth';
+export function clean(g) {
+  const o = { id: g.id || uid(), n: g.n, name: String(g.name || '').slice(0, 60), tags: [...new Set((g.tags || []).map(String))], stops: g.stops.map(s => ({ p: Math.min(1, Math.max(0, +s.p || 0)), c: String(s.c).toUpperCase() })), interp: known(g.interp), space: ['oklab', 'srgb', 'linear'].includes(g.space) ? g.space : 'oklab' };
+  if (g.old) o.old = true; if (g.grade) o.grade = normGrade(g.grade); return o;
 }
-export const saveSettings = () => LS.set('gc-settings', S.settings);
-let libStr = '', hist = [], hi = -1; const listeners = new Set();
-export const onRestore = f => listeners.add(f);
-function persistLib() { LS.set('gc-saved', S.mine); LS.set('gc-stars', S.stars); LS.set('gc-cols', S.cols); }
-// Call after any change. lib:true when the library changed.
-export function commit(lib = false) {
-  if (lib || !libStr) { libStr = JSON.stringify({ mine: S.mine, cols: S.cols, stars: S.stars }); if (lib) persistLib(); }
-  const ed = JSON.stringify(S.ed), top = hist[hi];
-  if (top && top.ed === ed && top.lib === libStr) return;
-  hist = hist.slice(0, hi + 1); hist.push({ ed, lib: libStr }); if (hist.length > 150) hist.shift(); hi = hist.length - 1;
-  LS.set('gc-draft', S.ed); undoState();
+
+// The library: gradients by id, stars, collections in your order, the archive, and the next number.
+export let D;
+const usable = d => d && d.g && Array.isArray(d.colls) && d.colls.length && Array.isArray(d.arch);
+const tidy = d => { for (const k in d.g) if (!/^[\w-]+$/.test(k) || !Array.isArray(d.g[k]?.stops) || d.g[k].stops.length < 2) delete d.g[k]; else d.g[k] = clean({ ...d.g[k], id: k }); const ok = id => !!d.g[id]; d.arch = d.arch.filter(ok); d.colls = d.colls.map(c => ({ id: /^[\w-]+$/.test(c.id) ? c.id : uid(), name: String(c.name || 'collection').slice(0, 40), ids: (c.ids || []).filter(ok) })); d.stars ||= {}; d.next ||= 1; d.v = 2; return d; };
+
+// First start of this version: an empty catalog. Everything from before goes into the archive, with its stars.
+// The old saved data stays where it is in the browser, untouched.
+function firstStart() {
+  const d = { v: 2, g: {}, stars: {}, colls: [{ id: uid(), name: 'hexlab', ids: [] }], arch: [], next: 1 };
+  const mine = LS.get('gc-saved', []) || [], stars = LS.get('gc-stars', {}) || {}, cols = LS.get('gc-cols', []) || [];
+  const put = g => { const o = clean({ ...g, old: true }); o.tags.push(...cols.filter(c => c.ids?.includes(g.id)).map(c => c.name).filter(t => t && !o.tags.includes(t))); d.g[o.id] = o; d.arch.push(o.id); if (stars[g.id]) d.stars[o.id] = stars[g.id]; };
+  mine.filter(g => Array.isArray(g?.stops) && g.stops.length > 1).forEach((g, i) => put({ ...g, n: 301 + i, name: g.nameAuto ? '' : g.name }));
+  PRE.forEach(p => put({ ...p, tags: ['mindful'] })); return d;
 }
-function undoState() { document.querySelectorAll('[data-undo]').forEach(b => b.disabled = hi < 1); document.querySelectorAll('[data-redo]').forEach(b => b.disabled = hi >= hist.length - 1); }
-export function go(d) {
-  const j = hi + d; if (j < 0 || j >= hist.length) return false;
-  const a = hist[hi], b = hist[j]; hi = j; S.ed = JSON.parse(b.ed);
-  const libChanged = a.lib !== b.lib; if (libChanged) { const L = JSON.parse(b.lib); S.mine = L.mine; S.cols = L.cols; S.stars = L.stars; libStr = b.lib; persistLib(); }
-  LS.set('gc-draft', S.ed); undoState(); listeners.forEach(f => f(libChanged)); return true;
+
+// What you were looking at. Saved apart from the library, and not part of undo.
+export const V = Object.assign({ theme: 'light', view: 'all', group: 'lookalike', match: .115, coll: '', lay: 'stack', mode: 'oklch', strip: 'coll', fmt: 'json', recent: ['#FF4A2E', '#2F6BFF', '#FFD23F', '#1F8A70', '#7A3CFF'], backup: 0 }, pickView(LS.get('gc-settings', {})));
+function pickView(s) { const o = {}; for (const k of ['theme', 'view', 'group', 'match', 'coll', 'lay', 'mode', 'strip', 'fmt', 'recent', 'backup']) if (s && s[k] != null) o[k] = s[k]; return o; }
+// Where you are right now. Gone on reload.
+export const S = { scene: 'catalog', sel: '', tag: '', q: '', cmp: [], stop: 0, queue: [], at: 0, paste: '', found: [], scope: 'coll', roll: 0, menu: '', drag: null, cdrag: null, before: false, rev: '' };
+let seen = ''; const saveView = () => { const s = JSON.stringify(V); if (s !== seen) { seen = s; LS.set('gc-settings', { ...LS.get('gc-settings', {}), ...V }); } };
+
+let saved = '', onFail = () => { };
+export function save() {
+  saveView(); const s = JSON.stringify(D); if (s === saved) return;
+  if (LS.set(KEY, s)) saved = s; else onFail();
 }
+export function load(fail) { onFail = fail; const d = LS.get(KEY, null); D = usable(d) ? tidy(d) : firstStart(); saved = JSON.stringify(D); if (!usable(d)) LS.set(KEY, saved); }
+// Another tab saved: take its version.
+export function follow(e) { if (e.key !== KEY || !e.newValue || e.newValue === saved) return false; try { const d = JSON.parse(e.newValue); if (!usable(d)) return false; D = tidy(d); saved = e.newValue; return true; } catch { return false; } }
+
+const hist = [], redone = []; let size = 0;
+export const canUndo = () => hist.length > 0, canRedo = () => redone.length > 0;
+// Call just before a change.
+export function snap() { const s = JSON.stringify(D); if (s === hist.at(-1)) return; hist.push(s); size += s.length; redone.length = 0; while (hist.length > 1 && (hist.length > 150 || size > 3e7)) size -= hist.shift().length; }
+// Drops the last snap when nothing came of it (a click that moved nothing).
+export function unsnap() { if (hist.length && hist.at(-1) === JSON.stringify(D)) size -= hist.pop().length; }
+const swap = (from, to) => { const now = JSON.stringify(D); while (from.length && from.at(-1) === now) from.pop(); if (!from.length) return false; to.push(now); D = JSON.parse(from.pop()); size = hist.reduce((a, s) => a + s.length, 0); return true; };
+export const undo = () => swap(hist, redone), redo = () => swap(redone, hist);
+
+/* ---- small questions about the library ---- */
+export const all = () => Object.values(D.g), by = id => D.g[id];
+export const isArch = id => D.arch.includes(id), isKept = id => D.colls.some(c => c.ids.includes(id)), isNew = id => !D.stars[id] && !isArch(id) && !isKept(id);
+export const coll = () => D.colls.find(c => c.id === V.coll) || D.colls[0];
+export const no = g => (g.old ? 'Old ' : 'No. ') + String(g.n ?? 0).padStart(3, '0'), label = g => g.name || no(g);
+
+/* ---- changes ---- */
+export function add(list) { snap(); return list.map(g => { const o = clean({ ...g, id: uid(), n: D.next++, old: false }); D.g[o.id] = o; return o.id; }); }
+const drop = id => D.colls.forEach(c => c.ids = c.ids.filter(x => x !== id));
+export function archive(ids) { ids.forEach(drop); D.arch = [...ids, ...D.arch.filter(x => !ids.includes(x))]; }
+export const unarchive = id => { D.arch = D.arch.filter(x => x !== id); };
+export function remove(id) { drop(id); unarchive(id); delete D.stars[id]; delete D.g[id]; }
+export function replaceLibrary(d) { if (!usable(d)) return false; snap(); D = tidy(d); return true; }

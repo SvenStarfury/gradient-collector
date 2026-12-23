@@ -1,22 +1,35 @@
 # Gradient collector
 
-A gradient collector and color ramp editor. Static site, plain ES modules, no build step. Everything is kept in the browser's local storage.
+A catalog and builder for color gradients. Static site, plain ES modules, no build step. Everything is kept in the browser's local storage. Made for a desktop window: below 1240 px wide the whole app scales down.
 
 ## What it does
 
-- **Sample** colors from screenshots: `points` (exact colors where you click, drag to move, right-click or long-press to delete) or `path` (draw a smooth freehand stroke, or click straight corners, and drag the ends). Stops come from your points (`exact`) or are picked along the route (`auto picks`). The result is painted along the stroke.
-- **Ramp editor** in the style of Blender: tap the ramp to add a stop, drag a stop up or down off the ramp to remove it, flip, distribute, linear / ease / cardinal / b-spline / constant, blending in OKLab, sRGB or linear RGB.
-- **Picker** with OKLCH, HSV and RGB modes. A popover on desktop, a bottom sheet on phones (settings can force either).
-- **Grade stack**, non-destructive: hue, saturation, vibrance, lightness, contrast, temperature, curves and posterize. Each has an on/off switch and an optional curve that shapes the amount along the gradient. One shared curve widget (presets, smooth or sharp points).
-- **Collection**: star ratings, collections with their own drag order, sorting (newest, stars, hot to cold, light to dark, saturation, contrast, hue with a start point, more like this), auto names and auto tags (dice to reroll; auto ones are tinted), full screen preview (P), triage (T), duplicate finder, import (CSS gradients, hex lists, Coolors links, JSON) and undo/redo for everything (Ctrl+Z, Ctrl+Shift+Z).
-- **Exports**: CSS, hex, Blender Python, JSON, and HexLab JSON (`[{name, tags, stops:[{pos, color:"#RRGGBBAA"}]}]`, graded colors, collection order).
+- **Catalog**: every gradient as a tall tile, grouped by lookalikes (the Match slider sets how close), hue, stars, tag or newest. Search by name, tag or hex. New gradients wait under New until you star, collect or archive them.
+- **Collections**: ranked lists on the right. Drag tiles in, drag rows to reorder. Rows shrink so the whole list stays in view. The order is the export order.
+- **Cull**: one lookalike group at a time. Star the good ones, `R` archives the rest.
+- **Compare**: 2 to 4 gradients large and at the same time. Dragging them into order reorders the collection.
+- **Builder**: up to 16 stops, six blends (smooth, linear, ease, cardinal, b-spline, steps) mixed in OKLab, sRGB or linear light, an OKLCH, HSV and RGB picker, and a non-destructive grade (hue, saturation, vibrance, lightness, contrast, temperature, curves, posterize). Each effect can follow its own curve along the gradient.
+- **Add**: from scratch (`A`), by pasting anywhere (CSS gradients, color codes, Coolors links, JSON), or from pictures (exact points, or a drawn path the app picks stops from).
+- **Export**: a collection or one gradient as JSON, CSS, hex or Blender Python.
+- **Names** are never made up for you. Unnamed gradients show their number, and the builder offers ideas from their colors.
+- **Archive** instead of delete, undo and redo for everything, and a backup file to save and load.
 
-## Triage keys
+The keyboard button in the top bar lists all keys. They sit under a left hand resting on `E S D F`.
 
-`←` `→` move, `1`–`5` stars, `` ` `` clears stars, `A` opens the collections list (`↑` `↓` `Enter`, `Esc`), `E` opens in the editor, `Esc` closes. On touch: swipe, tap stars, and the + collection button.
+## JSON export
+
+```json
+[{ "name": "Kiln", "blend": "smooth", "stops": [{ "pos": 0, "color": "#1A0F0A" }, { "pos": 1, "color": "#FFE9C7" }] }]
+```
+
+An array in collection order. `blend` is `smooth`, `linear`, `ease`, `cardinal`, `b-spline` or `steps`. `mix` (`srgb` or `linear`) is there only when the colors are not mixed in OKLab. Colors include the grade.
+
+## Saved data
+
+`gc-lib2` holds the library and `gc-settings` the view. On its first start this version puts everything from the older one (`gc-saved`, `gc-stars`, `gc-cols` and the first 73 presets) into the archive, and leaves those older keys untouched.
 
 ## Files
 
-`index.html`, `styles.css` (HexLab tokens plus components), `app.js` (entry) and `js/`: `color.js` color math, `curve.js` curve math and widget, `grade.js` grade stack and exports, `auto.js` auto tags, names and measures, `store.js` state, storage and undo, `ui.js` scrub fields and sheets, `picker.js`, `editor.js`, `viewer.js`, `library.js`, `presets.js`.
+`index.html`, `styles.css` (HexLab tokens plus components), `app.js` (actions, keys, drags) and `js/`: `store.js` library, saving and undo, `views.js` catalog, cull, compare, add and export screens, `builder.js` builder screen, `image.js` picture sampling, `io.js` paste, export and backup, `ui.js` buttons, icons, gradient fills and redraw, `auto.js` measures, auto tags, lookalikes and name ideas, `color.js` color math and blends, `grade.js` grade and what leaves the app, `curve.js` curve math and editor, `presets.js` the first 73.
 
-Deployed as static assets with Cloudflare Workers (`wrangler.jsonc`). Vercel can serve it as-is too: no build command, output directory is the repo root.
+Vercel serves the folder as it is: no build command, output directory is the repo root. `wrangler.jsonc` does the same for Cloudflare Workers.

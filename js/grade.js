@@ -1,5 +1,5 @@
 // Non-destructive grade stack: effects run on top of the picked ramp, each optionally scaled by a curve along the gradient.
-import { cl, h2r, r2h, lin, lch, lab, unlab, fitGamut, lchToLab, sampler, sorted, pct } from './color.js';
+import { cl, h2r, r2h, lin, lch, unlab, fitGamut, lchToLab, sampler, sorted, pct } from './color.js';
 import { evaluator, mk } from './curve.js';
 
 export const FX = [
@@ -18,18 +18,15 @@ export function normGrade(g) {
   const base = newGrade(); if (!g || !Array.isArray(g.fx)) return base;
   base.on = g.on !== false; base.fx = base.fx.map(d => ({ ...d, ...(g.fx.find(x => x.k === d.k) || {}) })); return base;
 }
-const live = f => f.on && (FXK[f.k].curve || f.k === 'posterize' || f.v !== 0);
+export const live = f => f.on && (FXK[f.k].curve || f.k === 'posterize' || f.v !== 0);
 export const gradeActive = g => !!g.grade?.on && g.grade.fx.some(live);
 
-// Returns t -> rgb for the graded ramp.
-export function graded(g) {
-  const base = sampler(g); if (!gradeActive(g)) return base;
-  const fx = g.grade.fx.filter(live).map(f => ({ ...f, a: f.along ? evaluator(f.along) : null, c: f.curve ? evaluator(f.curve) : null }));
-  const post = fx.find(f => f.k === 'posterize'), steps = post ? Math.round(post.v) : 0;
-  const ops = fx.filter(f => f.k !== 'posterize');
-  return t => {
-    if (steps >= 2) t = Math.min(Math.floor(t * steps), steps - 1) / (steps - 1);
-    let [L, C, h] = lch(base(t));
+// The grade as (rgb, t) -> rgb. Posterize works on t, so it lives in graded().
+export function gradeColor(g) {
+  if (!gradeActive(g)) return c => c;
+  const ops = g.grade.fx.filter(f => live(f) && f.k !== 'posterize').map(f => ({ ...f, a: f.along ? evaluator(f.along) : null, c: f.curve ? evaluator(f.curve) : null }));
+  return (rgb, t) => {
+    let [L, C, h] = lch(rgb);
     for (const f of ops) {
       const k = f.a ? f.a(t) : 1, a = f.v * k;
       if (f.k === 'hue') h = (h + a + 360) % 360;
@@ -43,50 +40,56 @@ export function graded(g) {
     return unlab(lchToLab(fitGamut([L, C, h])));
   };
 }
-
-export function bake(g, n) { const f = graded(g); return Array.from({ length: n }, (_, i) => ({ p: i / (n - 1), c: r2h(f(i / (n - 1))) })); }
-// The stops that leave the app: exact stops when nothing is graded, graded stops when the grade is uniform, baked otherwise.
-export function outStops(g) {
-  if (!gradeActive(g)) return sorted(g.stops).map(s => ({ p: s.p, c: s.c }));
-  const fx = g.grade.fx.filter(live), post = fx.find(f => f.k === 'posterize');
-  if (post) { const n = Math.round(post.v), f = graded(g), o = []; for (let i = 0; i < n; i++) { const c = r2h(f(i / n + 1e-6)); o.push({ p: i / n, c }, { p: (i + 1) / n, c }); } return o; }
-  if (!fx.some(f => f.along) && g.interp === 'linear') { const f = graded(g); return sorted(g.stops).map(s => ({ p: s.p, c: r2h(f(s.p)) })); }
-  return bake(g, 16);
+const steps = g => { const f = gradeActive(g) && g.grade.fx.find(x => x.k === 'posterize' && live(x)); return f ? Math.round(f.v) : 0; };
+// Returns t -> rgb for the graded ramp.
+export function graded(g) {
+  const base = sampler(g); if (!gradeActive(g)) return base;
+  const f = gradeColor(g), n = steps(g);
+  return t => { if (n >= 2) t = Math.min(Math.floor(t * n), n - 1) / (n - 1); return f(base(t), t); };
 }
-export const OKCSS = typeof CSS !== 'undefined' && CSS.supports('background', 'linear-gradient(in oklab,red,blue)');
+export const bake = (g, n) => { const f = graded(g); return Array.from({ length: n }, (_, i) => ({ p: i / (n - 1), c: r2h(f(i / (n - 1))) })); };
+
+// What leaves the app: {interp, space, stops}. Your own stops when nothing or an even grade is on, sampled ones when the grade varies along the ramp.
+export function outRamp(g) {
+  const own = { interp: g.interp, space: g.space, stops: sorted(g.stops).map(s => ({ p: s.p, c: s.c })) };
+  if (!gradeActive(g)) return own;
+  const f = graded(g), n = steps(g);
+  if (n) return { interp: 'constant', space: g.space, stops: Array.from({ length: n }, (_, i) => ({ p: i / n, c: r2h(f((i + .5) / n)) })) };
+  if (g.grade.fx.some(x => live(x) && x.along)) return { interp: 'smooth', space: 'oklab', stops: bake(g, 16) };
+  const one = gradeColor(g); return { ...own, stops: own.stops.map(s => ({ p: s.p, c: r2h(one(h2r(s.c), s.p)) })) };
+}
 export function css(g, dir = '90deg') {
-  const S = sorted(g.stops), n = S.length;
-  if (!gradeActive(g)) {
-    if (g.interp === 'constant') return `linear-gradient(${dir}, ${S.map((s, i) => `${s.c} ${pct(i ? s.p : 0)} ${pct(i < n - 1 ? S[i + 1].p : 1)}`).join(', ')})`;
-    if (g.interp === 'linear' && (OKCSS || g.space === 'srgb')) { const sp = g.space === 'oklab' ? ' in oklab' : g.space === 'linear' ? ' in srgb-linear' : ''; return `linear-gradient(${dir}${sp}, ${S.map(s => `${s.c} ${pct(s.p)}`).join(', ')})`; }
-  }
-  const post = g.grade?.on && g.grade.fx.find(f => f.k === 'posterize' && f.on);
-  if (post) { const st = outStops(g); return `linear-gradient(${dir}, ${st.map(s => `${s.c} ${pct(s.p)}`).join(', ')})`; }
+  const o = outRamp(g), S = o.stops, n = S.length;
+  if (o.interp === 'constant') return `linear-gradient(${dir}, ${S.map((s, i) => `${s.c} ${pct(i ? s.p : 0)} ${pct(i < n - 1 ? S[i + 1].p : 1)}`).join(', ')})`;
+  if (o.interp === 'linear' && !gradeActive(g)) { const sp = o.space === 'oklab' ? ' in oklab' : o.space === 'linear' ? ' in srgb-linear' : ''; return `linear-gradient(${dir}${sp}, ${S.map(s => `${s.c} ${pct(s.p)}`).join(', ')})`; }
   return `linear-gradient(${dir}, ${bake(g, 24).map(s => `${s.c} ${pct(s.p)}`).join(', ')})`;
 }
-export function py(g) {
-  const exact = !gradeActive(g) && (g.interp === 'constant' || g.space === 'linear'), S = exact ? sorted(g.stops) : bake(g, 24), nm = (g.name || 'Gradient').replace(/[^\w .-]/g, '');
-  const M = { linear: 'LINEAR', ease: 'EASE', constant: 'CONSTANT', bspline: 'B_SPLINE', cardinal: 'CARDINAL' };
+// Blender: one Color Ramp node per gradient. Exact where Blender has the same blend, sampled at 24 points otherwise.
+const BLEND = { linear: 'LINEAR', ease: 'EASE', constant: 'CONSTANT', bspline: 'B_SPLINE', cardinal: 'CARDINAL' };
+export function blender(list) {
+  const row = ({ name, g }) => {
+    const o = outRamp(g), exact = o.interp === 'constant' || (!gradeActive(g) && o.space === 'linear' && BLEND[o.interp]), S = exact ? o.stops : bake(g, 24);
+    return `    (${JSON.stringify(name)}, "${exact ? BLEND[o.interp] : 'LINEAR'}", [${S.map(s => `(${s.p.toFixed(4)}, (${h2r(s.c).map(v => lin(v).toFixed(5)).join(', ')}, 1.0))`).join(', ')}]),`;
+  };
   return `import bpy
 
-# ${nm}: adds a Color Ramp node to the active object's material.
-${exact ? '' : '# Baked to 24 stops so Blender matches the blend shown here.\n'}stops = [
-${S.map(s => `    (${s.p.toFixed(4)}, (${h2r(s.c).map(v => lin(v).toFixed(5)).join(', ')}, 1.0)),`).join('\n')}
+# Adds one Color Ramp node per gradient to the active object's material.
+ramps = [
+${list.map(row).join('\n')}
 ]
 mat = bpy.context.active_object.active_material
 mat.use_nodes = True
-node = mat.node_tree.nodes.new("ShaderNodeValToRGB")
-node.label = "${nm}"
-ramp = node.color_ramp
-ramp.interpolation = "${exact ? M[g.interp] : 'LINEAR'}"
-ramp.color_mode = "RGB"
-els = ramp.elements
-els[0].position, els[0].color = stops[0]
-els[1].position, els[1].color = stops[-1]
-for p, c in stops[1:-1]:
-    els.new(p).color = c
+for i, (name, blend, stops) in enumerate(ramps):
+    node = mat.node_tree.nodes.new("ShaderNodeValToRGB")
+    node.label = name
+    node.location = (0, -260 * i)
+    ramp = node.color_ramp
+    ramp.color_mode = "RGB"
+    ramp.interpolation = blend
+    els = ramp.elements
+    els[0].position, els[0].color = stops[0]
+    els[1].position, els[1].color = stops[-1]
+    for p, c in stops[1:-1]:
+        els.new(p).color = c
 `;
 }
-// HexLab handoff: {name, tags, stops:[{pos, color:#RRGGBBAA}]}
-export const hexlab = (g, tags) => ({ name: g.name || 'Untitled', tags, stops: outStops(g).map(s => ({ pos: +s.p.toFixed(4), color: s.c.toLowerCase() + 'ff' })), source: 'gradient-collector' });
-export const labOf = hex => lab(h2r(hex));

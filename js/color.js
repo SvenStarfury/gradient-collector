@@ -32,13 +32,29 @@ export function rgbOf(h, s, v) { const f = n => { const k = (n + h * 6) % 6; ret
 export const TO = { srgb: c => c, linear: c => c.map(lin), oklab: lab }, FROM = { srgb: c => c, linear: c => c.map(gam), oklab: unlab };
 export const sorted = s => [...s].sort((a, b) => a.p - b.p);
 
-// Base ramp sampler: t in 0..1 -> rgb. Matches Blender's ramp modes.
+// Monotone cubic tangents (Fritsch-Carlson): passes through every stop with no corner and no overshoot. Same curve as HexLab's Smooth.
+function tangents(x, y) {
+  const n = x.length, d = [], m = Array(n).fill(0); for (let i = 0; i < n - 1; i++) d.push((y[i + 1] - y[i]) / Math.max(1e-6, x[i + 1] - x[i]));
+  m[0] = d[0]; m[n - 1] = d[n - 2]; for (let i = 1; i < n - 1; i++) m[i] = d[i - 1] * d[i] <= 0 ? 0 : (d[i - 1] + d[i]) / 2;
+  for (let i = 0; i < n - 1; i++) {
+    if (d[i] === 0) { m[i] = m[i + 1] = 0; continue; }
+    const a = m[i] / d[i], b = m[i + 1] / d[i], h = a * a + b * b; if (h > 9) { const t = 3 / Math.sqrt(h); m[i] = t * a * d[i]; m[i + 1] = t * b * d[i]; }
+  }
+  return m;
+}
+
+// Base ramp sampler: t in 0..1 -> rgb. Smooth, plus Blender's ramp modes.
 export function sampler(g) {
   const S = sorted(g.stops), V = S.map(s => TO[g.space](h2r(s.c))), n = S.length;
+  const T = g.interp === 'smooth' ? [0, 1, 2].map(k => tangents(S.map(s => s.p), V.map(v => v[k]))) : null;
   return t => {
     if (t <= S[0].p) return h2r(S[0].c); if (t >= S[n - 1].p) return h2r(S[n - 1].c);
     let i = 0; while (i < n - 2 && t >= S[i + 1].p) i++;
     const d = S[i + 1].p - S[i].p, u = d > 0 ? (t - S[i].p) / d : 0; if (g.interp === 'constant') return h2r(S[i].c);
+    if (T) {
+      const u2 = u * u, u3 = u2 * u, a = 2 * u3 - 3 * u2 + 1, b = (u3 - 2 * u2 + u) * d, c = 3 * u2 - 2 * u3, e = (u3 - u2) * d;
+      return FROM[g.space]([0, 1, 2].map(k => a * V[i][k] + b * T[k][i] + c * V[i + 1][k] + e * T[k][i + 1])).map(v => cl(v));
+    }
     const P = k => V[cl(k, 0, n - 1)], p0 = P(i - 1), p1 = P(i), p2 = P(i + 1), p3 = P(i + 2); let w; const u2 = u * u, u3 = u2 * u;
     if (g.interp === 'linear' || g.interp === 'ease') { const e = g.interp === 'ease' ? u2 * (3 - 2 * u) : u; w = [0, 1 - e, e, 0]; }
     else if (g.interp === 'cardinal') w = [(-u3 + 2 * u2 - u) / 2, (3 * u3 - 5 * u2 + 2) / 2, (-3 * u3 + 4 * u2 + u) / 2, (u3 - u2) / 2];

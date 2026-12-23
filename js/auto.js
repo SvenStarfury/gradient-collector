@@ -1,18 +1,10 @@
-// Auto tags (color buckets), auto names and the measures used for sorting and "more like this".
-import { lch, h2r, dist } from './color.js';
+// Measures a gradient, and from that: auto tags, lookalike groups and name ideas.
+import { lch, h2r } from './color.js';
 import { bake } from './grade.js';
 
-export const BUCKETS = [
-  { id: 'warm', label: 'warm', hint: 'Reds, oranges and yellows lead' },
-  { id: 'cool', label: 'cool', hint: 'Blues, greens and violets lead' },
-  { id: 'split', label: 'warm+cool', hint: 'Warm and cool colors in real contrast' },
-  { id: 'monochrome', label: 'mono', hint: 'One hue, or almost no color' },
-  { id: 'vibrant', label: 'vibrant', hint: 'Strong, saturated color' },
-  { id: 'pastel', label: 'pastel', hint: 'Light, soft color' },
-  { id: 'dark', label: 'dark', hint: 'Mostly deep tones' },
-];
+export const TAGS = ['warm', 'cool', 'warm+cool', 'mono', 'vibrant', 'pastel', 'dark'];
 const memo = new Map();
-const key = g => g.interp + g.space + g.stops.map(s => s.p + s.c).join() + JSON.stringify(g.grade || '');
+export const key = g => g.interp + g.space + g.stops.map(s => s.p + s.c).join() + (g.grade ? JSON.stringify(g.grade) : '');
 // Measures a gradient from 24 graded samples. Cached by content.
 export function measure(g) {
   const k = key(g); let m = memo.get(k); if (m) return m;
@@ -23,24 +15,55 @@ export function measure(g) {
     if (C <= .025) continue; sx += C * Math.cos(h); sy += C * Math.sin(h); sw += C; const kk = Math.cos(h - warmAxis); warm += C * kk; if (kk > .2) wC += C; else if (kk < -.2) cC += C;
   }
   let hue = Math.atan2(sy, sx) * 180 / Math.PI; if (hue < 0) hue += 360;
-  m = { meanL: sL / n, minL, maxL, contrast: maxL - minL, meanC: sC / n, maxC, strong: strong / n, warmth: sw ? warm / sw : 0, warmShare: sw ? wC / sw : 0, coolShare: sw ? cC / sw : 0, unity: sw ? Math.hypot(sx, sy) / sw : 1, hue, chromatic: sw > .02 * n, vec: P.filter((_, i) => i % 3 === 0).map(([L, C, h]) => [L, C * Math.cos(h * Math.PI / 180), C * Math.sin(h * Math.PI / 180)]), lch: P };
+  m = { meanL: sL / n, minL, maxL, contrast: maxL - minL, meanC: sC / n, maxC, strong: strong / n, warmth: sw ? warm / sw : 0, warmShare: sw ? wC / sw : 0, coolShare: sw ? cC / sw : 0, unity: sw ? Math.hypot(sx, sy) / sw : 1, hue, chromatic: sw > .02 * n, lch: P,
+    look: P.map(([L, C, h]) => [L * .6, C * Math.cos(h * Math.PI / 180) * 2, C * Math.sin(h * Math.PI / 180) * 2]) };
+  m.tags = buckets(m);
   if (memo.size > 3000) memo.clear(); memo.set(k, m); return m;
 }
-export function buckets(g) {
-  const m = measure(g), o = [];
-  if (m.maxC > .04) { if (m.warmShare >= .33 && m.coolShare >= .33) o.push('split'); else if (m.warmth > .15) o.push('warm'); else if (m.warmth < -.15) o.push('cool'); }
-  if (m.maxC < .04 || m.unity > .93) o.push('monochrome');
+function buckets(m) {
+  const o = [];
+  if (m.maxC > .04) { if (m.warmShare >= .33 && m.coolShare >= .33) o.push('warm+cool'); else if (m.warmth > .15) o.push('warm'); else if (m.warmth < -.15) o.push('cool'); }
+  if (m.maxC < .04 || m.unity > .93) o.push('mono');
   if (m.maxC >= .18 || m.strong >= .25) o.push('vibrant');
   if (m.meanL > .8 && m.minL > .6 && m.maxC > .03 && m.maxC < .17) o.push('pastel');
   if (m.meanL < .38) o.push('dark');
   return o;
 }
-// perceptual distance between two gradients (mean OKLab distance over 8 samples)
-export const likeness = (a, b) => { const A = measure(a).vec, B = measure(b).vec; let s = 0; for (let i = 0; i < A.length; i++) s += dist(A[i], B[i]); return s / A.length; };
 
-// seeded random
-const rng = seed => () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
-const pick = (r, a) => a[Math.floor(r() * a.length)];
+// How different two gradients look: mean distance over 24 samples, color counted over lightness.
+export const apart = (a, b) => { const A = measure(a).look, B = measure(b).look; let s = 0; for (let i = 0; i < A.length; i++) s += Math.hypot(A[i][0] - B[i][0], A[i][1] - B[i][1], A[i][2] - B[i][2]); return s / A.length; };
+
+// Lookalikes: average-linkage clustering. The merge list is kept, so moving the Match slider only replays it.
+let tree = { key: null, merges: [] };
+function merges(list) {
+  const k = list.map(key).join('|'); if (tree.key === k) return tree.merges;
+  const n = list.length, d = Array.from({ length: n }, () => new Float32Array(n)), size = Array(n).fill(1), on = Array(n).fill(true), nn = Array(n).fill(-1), out = [];
+  for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) d[i][j] = d[j][i] = apart(list[i], list[j]);
+  const near = i => { let b = -1; for (let j = 0; j < n; j++) if (j !== i && on[j] && (b < 0 || d[i][j] < d[i][b])) b = j; nn[i] = b; };
+  for (let i = 0; i < n; i++) near(i);
+  for (let step = 1; step < n; step++) {
+    let a = -1; for (let i = 0; i < n; i++) if (on[i] && nn[i] >= 0 && (a < 0 || d[i][nn[i]] < d[a][nn[a]])) a = i;
+    const b = nn[a], at = d[a][b]; out.push([at, a, b]); on[b] = false;
+    for (let j = 0; j < n; j++) if (on[j] && j !== a) d[a][j] = d[j][a] = (d[a][j] * size[a] + d[b][j] * size[b]) / (size[a] + size[b]);
+    size[a] += size[b]; near(a); for (let i = 0; i < n; i++) if (on[i] && i !== a && (nn[i] === a || nn[i] === b)) near(i);
+  }
+  tree = { key: k, merges: out }; return out;
+}
+// Groups of gradients closer than `limit`, biggest first, with everything that has no twin in one last group.
+export function lookalikes(list, limit) {
+  const root = list.map((_, i) => i), top = i => root[i] === i ? i : root[i] = top(root[i]);
+  for (const [at, a, b] of merges(list)) if (at <= limit) root[top(b)] = top(a);
+  const m = new Map(); list.forEach((g, i) => { const r = top(i); m.set(r, [...(m.get(r) || []), g]); });
+  const sets = [...m.values()], solo = sets.filter(x => x.length < 2).flat().sort((a, b) => measure(b).warmth - measure(a).warmth);
+  return [...sets.filter(x => x.length > 1).sort((a, b) => b.length - a.length).map(x => ({ list: x, label: describe(x) })), ...(solo.length ? [{ list: solo, label: 'one of a kind', solo: true }] : [])];
+}
+const colorWord = ([L, C, h]) => C < .035 ? (L > .75 ? 'white' : L < .32 ? 'black' : 'grey') : h > 25 && h < 100 && L < .56 && C < .13 ? 'brown' : ['pink', 'red', 'orange', 'yellow', 'green', 'teal', 'blue', 'violet', 'pink'][[12, 42, 72, 112, 165, 212, 278, 322, 361].findIndex(x => h < x)];
+function describe(list) {
+  const most = (lo, hi) => { const n = {}; for (const g of list) { const w = colorWord(measure(g).lch.slice(lo, hi).sort((a, b) => b[1] - a[1])[0]); n[w] = (n[w] || 0) + 1; } return Object.entries(n).sort((a, b) => b[1] - a[1])[0][0]; };
+  const a = most(1, 11), b = most(13, 22); return a === b ? a : `${a}, ${b}`;
+}
+
+// Three name ideas made from the gradient's own colors. Nothing is ever named by itself.
 const FAM = [
   [20, ['Ember', 'Garnet', 'Cinder', 'Poppy', 'Brick']], [50, ['Saffron', 'Apricot', 'Copper', 'Marigold', 'Clay']], [90, ['Honey', 'Citrine', 'Mustard', 'Straw', 'Brass']],
   [125, ['Lime', 'Chartreuse', 'Pear', 'Fern']], [150, ['Moss', 'Jade', 'Pine', 'Sage', 'Basil']], [185, ['Lagoon', 'Teal', 'Spruce', 'Mint']],
@@ -48,18 +71,15 @@ const FAM = [
   [310, ['Orchid', 'Plum', 'Amethyst', 'Mauve']], [340, ['Fuchsia', 'Peony', 'Magenta', 'Berry']], [365, ['Rose', 'Coral', 'Blush', 'Ruby']],
 ];
 const NEUTRAL = { light: ['Chalk', 'Linen', 'Bone', 'Pearl', 'Paper'], mid: ['Pewter', 'Fog', 'Slate', 'Ash', 'Stone'], dark: ['Graphite', 'Onyx', 'Soot', 'Night', 'Coal'] };
-const PLACE = ['Dusk', 'Dawn', 'Hour', 'Haze', 'Tide', 'Field', 'Drift', 'Bloom', 'Static', 'Signal', 'Garden', 'Ridge', 'Echo', 'Coast', 'Fade'];
-const word = ([L, C, h], r) => { if (C < .035) return pick(r, L > .75 ? NEUTRAL.light : L < .35 ? NEUTRAL.dark : NEUTRAL.mid); const f = FAM.find(([e]) => h < e) || FAM[FAM.length - 1]; return pick(r, f[1]); };
-const adj = (m, r) => pick(r, m.meanL < .38 ? ['Deep', 'Nocturne', 'Smoked', 'Low'] : m.meanL > .8 ? ['Pale', 'Soft', 'Washed', 'Airy'] : m.maxC > .18 ? ['Electric', 'Neon', 'Loud', 'Vivid'] : m.meanC < .05 ? ['Dusty', 'Muted', 'Quiet', 'Faded'] : ['Warm', 'Late', 'Velvet', 'Golden', 'Still']);
-export function autoName(g, seed = 1) {
-  const m = measure(g), r = rng(seed * 7919 + 13), P = m.lch, a = word(P[0], r), b = word(P[P.length - 1], r), mid = word(P[12], r);
-  const forms = [() => `${adj(m, r)} ${mid}`, () => `${a} ${pick(r, PLACE)}`, () => a === b ? `${a} ${pick(r, PLACE)}` : `${a} to ${b}`, () => `${mid} ${pick(r, PLACE)}`, () => `${adj(m, r)} ${pick(r, PLACE)}`];
-  return pick(r, forms)();
-}
-const MOOD = { warm: ['sunset', 'fire', 'autumn', 'desert', 'cozy'], cool: ['ocean', 'winter', 'night', 'calm', 'ice'], split: ['retro', 'sunset', 'neon', 'tropical'], monochrome: ['minimal', 'tonal', 'editorial'], vibrant: ['bold', 'pop', 'neon', 'candy'], pastel: ['soft', 'dreamy', 'spring', 'sorbet'], dark: ['moody', 'night', 'cinematic', 'noir'] };
-// buckets plus one or two seeded mood words
-export function autoTags(g, seed = 1) {
-  const b = buckets(g), r = rng(seed * 104729 + 7), pool = [...new Set(b.flatMap(x => MOOD[x] || []))], o = [];
-  if (pool.length) { o.push(pick(r, pool)); if (seed > 1 || r() > .5) { const w = pick(r, pool); if (!o.includes(w)) o.push(w); } }
-  return [...b.map(x => BUCKETS.find(y => y.id === x).label), ...o];
+const PLACE = ['Dusk', 'Dawn', 'Hour', 'Haze', 'Tide', 'Field', 'Drift', 'Bloom', 'Static', 'Signal', 'Garden', 'Echo', 'Coast', 'Fade'];
+export function ideas(g, roll = 0) {
+  let s = [...g.stops.map(x => x.c).join()].reduce((a, c) => (a * 31 + c.charCodeAt()) >>> 0, 7) + roll * 7919;
+  const r = () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; }, pick = a => a[Math.floor(r() * a.length)];
+  const word = ([L, C, h]) => pick(C < .035 ? NEUTRAL[L > .75 ? 'light' : L < .35 ? 'dark' : 'mid'] : (FAM.find(([e]) => h < e) || FAM.at(-1))[1]);
+  const P = measure(g).lch, strong = [...P].sort((a, b) => b[1] - a[1]), o = new Set();
+  for (let i = 0; o.size < 3 && i < 60; i++) {
+    const a = word(P[2]), b = word(P[21]), m = word(strong[Math.floor(r() * 6)]);
+    o.add([a === b ? `${a} ${pick(PLACE)}` : `${a} to ${b}`, `${m} ${pick(PLACE)}`, `${m} and ${b === m ? a : b}`][(o.size + roll) % 3]);
+  }
+  return [...o];
 }

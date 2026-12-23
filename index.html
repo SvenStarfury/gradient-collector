@@ -1,123 +1,16 @@
 <!DOCTYPE html>
 <html lang="en" data-theme="light"><head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Gradient collector</title>
-<meta name="claude:search" content="A gradient collector and color ramp editor. Sample colors from images by clicking points or drawing a path, shape them on a Blender-style color ramp, and grade them with curves. Curate gradients into collections with stars, sorting, triage and a full screen preview, and export palettes as CSS, Blender or HexLab JSON.">
-<meta name="description" content="A gradient collector and color ramp editor. Sample colors from screenshots by points or a drawn path, shape them on a Blender-style ramp, grade them non-destructively with curves, and curate them into collections you can rate, sort, triage and export to HexLab.">
+<meta name="description" content="A gradient catalog and builder. Add gradients by hand, from CSS or from a picture, star and cull them, compare up to four at once, drag them into ranked collections, and export a set as JSON, CSS, hex or Blender.">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="styles.css">
-<script>try{const s=JSON.parse(localStorage.getItem('gc-settings')||'{}');document.documentElement.dataset.theme=s.theme||'light'}catch{}</script>
+<script>try{document.documentElement.dataset.theme=JSON.parse(localStorage.getItem('gc-settings')||'{}').theme==='dark'?'dark':'light'}catch{}</script>
 </head><body>
-<div id="band"></div>
-<header class="bar">
-  <h1 class="mono">gradient collector</h1>
-  <div class="row">
-    <button data-undo title="Undo (Ctrl+Z)" aria-label="Undo">↶</button><button data-redo title="Redo (Ctrl+Shift+Z)" aria-label="Redo">↷</button>
-    <span class="sep"></span>
-    <button data-open="imp" title="Paste CSS gradients, hex lists, Coolors or Adobe Color links">import</button>
-    <button id="dupb" title="Find near-identical gradients">duplicates</button>
-    <button id="trib" title="One at a time: star, file and move on (T)">triage</button>
-    <button id="pvb" title="Full screen preview (P)">preview</button>
-    <span class="sep"></span>
-    <button id="themeb" class="ico" title="Light or dark" aria-label="Toggle light or dark">◐</button>
-    <button data-open="set" class="ico" title="Settings and debug toggles" aria-label="Settings">⚙</button>
-  </div>
-</header>
-
-<main class="work" id="work">
-<section class="pn" id="viewer" aria-label="Sample colors from an image">
-  <div class="hd2"><h2 class="mono">sample</h2>
-    <div class="row"><label class="btn" for="files">open images</label><input id="files" type="file" accept="image/*" multiple hidden><label class="btn" for="dir">open folder</label><input id="dir" type="file" webkitdirectory multiple hidden>
-    <button id="prev" class="ico" aria-label="Previous image" disabled>‹</button><span id="cnt" class="note mono">sample</span><button id="next" class="ico" aria-label="Next image" disabled>›</button><button id="big" class="ico" aria-pressed="false" title="Give the image more room" aria-label="Expand">⤢</button></div></div>
-  <div id="strip" hidden></div>
-  <div id="drop"><div id="stage"><canvas id="pic" width="900" height="560"></canvas><canvas id="ov" aria-label="Image. Click to add sample points, or draw a path"></canvas></div></div>
-  <canvas id="raw" width="400" height="1" aria-label="Raw colors along your route"></canvas>
-  <div class="row">
-    <span class="seg" id="smode" role="group" aria-label="Sample mode"><button data-v="points">• points</button><button data-v="path">〰 path</button></span>
-    <span class="seg" id="pstyle" role="group" aria-label="Path style"><button data-v="smooth">smooth</button><button data-v="straight">straight</button></span>
-    <span class="seg" id="sfrom" role="group" aria-label="Stops come from"><button data-v="exact" title="Exactly the colors at your points">exact</button><button data-v="auto" title="Let the app pick the key colors along your route">auto picks</button></span>
-    <button id="clr">clear</button><button id="auto" title="Find the straight line with the most color change">auto line</button>
-  </div>
-  <div class="row grow" id="sctl"></div>
-  <p class="note" id="srcnote">Points: click colors in order, drag a point to move it, right-click or long-press to delete it. Path: draw across a blend (smooth) or click corners (straight), and drag the ends. Paste or drop images or a whole folder anywhere.</p>
-</section>
-
-<section class="pn" id="editor" aria-label="Color ramp editor">
-  <div class="hd2"><h2 class="mono">color ramp</h2>
-    <div class="row namebox"><input id="nm" type="text" placeholder="name" aria-label="Gradient name"><button id="nmd" class="ico" title="Roll an auto name" aria-label="Roll an auto name">⚄</button></div></div>
-  <div id="rampw"><canvas id="ramp" aria-label="Gradient. Tap to add a stop"></canvas><div id="hds"></div></div>
-  <div id="gradedw" hidden><span class="mono note">graded</span><canvas id="graded"></canvas></div>
-  <div class="row">
-    <button id="flip" class="ico" title="Flip" aria-label="Flip">⇄</button><button id="even" title="Even spacing">distribute</button>
-    <span class="seg" id="interp" role="group" aria-label="Interpolation"><button data-v="linear">linear</button><button data-v="ease">ease</button><button data-v="cardinal">cardinal</button><button data-v="bspline">b-spline</button><button data-v="constant">constant</button></span>
-    <span class="seg" id="space" role="group" aria-label="Blend space"><button data-v="oklab" title="Perceptual blend">oklab</button><button data-v="srgb">srgb</button><button data-v="linear">linear</button></span>
-  </div>
-  <div class="row stoprow"><button id="sw" class="swatch" aria-label="Open the color picker for this stop"></button><input id="hex" type="text" class="mono" maxlength="7" spellcheck="false" aria-label="Stop hex"><span id="posw" class="grow"></span><span id="si" class="note mono"></span></div>
-  <div class="tagbox"><div id="tagl" class="chips"></div><input id="tagi" type="text" placeholder="add tag" aria-label="Add a tag" class="mono"><button id="tagd" class="ico" title="Roll new auto tags" aria-label="Roll new auto tags">⚄</button></div>
-
-  <div class="sect"><div class="shd"><button class="tog" id="grON" role="switch" aria-label="Grade on"></button><b class="mono">grade</b><span class="note">non-destructive, on top of your picked colors</span><button id="grCmp" title="Hold to see the original" class="ico">◑</button><button id="grReset" title="Reset all effects">reset</button></div>
-    <div id="fx"></div></div>
-
-  <div class="row"><button id="save" class="pri">save</button><button id="saven" hidden>save as new</button><button id="addc" title="Add to a collection">+ collection</button><span id="src" class="note"></span></div>
-  <div class="hd2"><span class="seg" id="tabs" role="group" aria-label="Export format"><button data-v="css">css</button><button data-v="hex">hex</button><button data-v="py">blender</button><button data-v="json">json</button><button data-v="hexlab">hexlab</button></span><button id="copy">copy</button></div>
-  <pre id="out"></pre>
-</section>
-</main>
-
-<section class="lib pn" id="lib" aria-label="Collection">
-  <div class="hd2"><h2 class="mono">collection</h2>
-    <div class="row"><input id="q" type="search" placeholder="search name, tag or hex" aria-label="Search">
-      <select id="sort" aria-label="Sort"><option value="new">newest</option><option value="custom">custom order</option><option value="stars">stars</option><option value="warm">hot to cold</option><option value="light">light to dark</option><option value="sat">saturation</option><option value="contrast">contrast</option><option value="hue">hue</option><option value="like">more like this</option></select>
-      <button id="sdir" class="ico" title="Reverse the order" aria-label="Reverse the order">↕</button>
-      <span id="huew"></span>
-      <select id="minst" aria-label="Minimum stars"><option value="0">any ★</option><option value="1">★1+</option><option value="2">★2+</option><option value="3">★3+</option><option value="4">★4+</option><option value="5">★5</option></select>
-      <span id="n" class="note mono"></span></div></div>
-  <div class="chips" id="views" aria-label="Collections"></div>
-  <div class="row" id="colbar" hidden><button id="colren">rename</button><button id="colexp" title="Download HexLab JSON">export hexlab json</button><button id="colcopy">copy json</button><button id="coldel" class="danger">delete collection</button></div>
-  <div class="chips" id="filt" aria-label="Filter by tag"></div>
-  <div class="grid" id="grid"></div>
-</section>
-
-<!-- color picker -->
-<div id="cp" hidden role="dialog" aria-label="Color picker">
-  <div class="hd2"><span class="seg" id="cp-mode"><button data-v="oklch">oklch</button><button data-v="hsv">hsv</button><button data-v="rgb">rgb</button></span><button id="cp-x">done</button></div>
-  <div class="cp-main"><canvas id="cp-plane" width="256" height="170" aria-label="Color plane"></canvas><canvas id="cp-strip" width="20" height="170" aria-label="Hue"></canvas></div>
-  <div id="cp-sl"></div>
-  <div class="row"><button id="cp-old" class="swatch sm" title="Back to the original color" aria-label="Original color"></button><span id="cp-new" class="swatch sm"></span><input id="cp-hex" type="text" class="mono" maxlength="7" aria-label="Hex"><span id="cp-warn" class="note" hidden>outside srgb, shown clipped</span></div>
-</div>
-
-<!-- add to collection popover -->
-<div id="colm" hidden role="dialog" aria-label="Collections"><div class="hd2"><b class="mono">collections</b><button data-close="colm" class="ico" aria-label="Close">×</button></div><div id="coll" role="listbox"></div><div class="row"><input id="colnew" type="text" placeholder="new collection" aria-label="New collection name"><button id="colnewb">add</button></div></div>
-
-<div class="modal" id="imp" hidden><div class="dlg" role="dialog" aria-label="Import"><div class="hd2"><h2 class="mono">import</h2><button data-close="imp" class="ico" aria-label="Close">×</button></div>
-  <p class="note">Paste CSS gradients, hex lists (one gradient per line), Coolors or Adobe Color links, or JSON from here or HexLab. Each one becomes a gradient in your collection.</p>
-  <textarea id="impt" rows="8" class="mono" placeholder="linear-gradient(90deg, #1a0500, #ff6a00)&#10;#0b0c1e #602a77 #f8f4ed&#10;https://coolors.co/palette/264653-2a9d8f-e9c46a-f4a261-e76f51"></textarea>
-  <div class="row"><label class="btn" for="impf">open file</label><input id="impf" type="file" accept=".json,.txt,.css" hidden><button id="impgo" class="pri">import</button><span id="impn" class="note"></span></div></div></div>
-
-<div class="modal" id="dup" hidden><div class="dlg wide" role="dialog" aria-label="Duplicates"><div class="hd2"><h2 class="mono">duplicates</h2><button data-close="dup" class="ico" aria-label="Close">×</button></div>
-  <div class="row" id="dupctl"></div><div id="dupl"></div></div></div>
-
-<div class="modal" id="set" hidden><div class="dlg" role="dialog" aria-label="Settings"><div class="hd2"><h2 class="mono">settings</h2><button data-close="set" class="ico" aria-label="Close">×</button></div>
-  <p class="note">Exploration toggles. Try both and keep what feels right.</p>
-  <div class="opt"><span>color picker</span><span class="seg" data-set="picker"><button data-v="auto">auto</button><button data-v="popover">popover</button><button data-v="sheet">bottom sheet</button></span></div>
-  <div class="opt"><span>preview tiles</span><span class="seg" data-set="previewDir"><button data-v="vertical">vertical</button><button data-v="horizontal">horizontal</button></span></div>
-  <div class="opt"><span>theme</span><span class="seg" data-set="theme"><button data-v="light">light</button><button data-v="dark">dark</button></span></div>
-  <div class="opt"><span>debug readouts</span><span class="seg" data-set="debug"><button data-v="false">off</button><button data-v="true">on</button></span></div>
-  <p class="note">Everything is kept in this browser's local storage. Export a collection as HexLab JSON to move it.</p></div></div>
-
-<div id="pvw" hidden role="dialog" aria-modal="true" aria-label="Full screen preview">
-  <div class="pvh"><div class="row"><button id="pvp" class="ico" aria-label="Previous page">‹</button><span id="pvn" class="mono"></span><button id="pvnx" class="ico" aria-label="Next page">›</button><span class="note hk">← → scroll or swipe · click to load</span></div>
-  <div class="row"><button id="pvd" title="Tile direction">↔/↕</button><button id="pvl" aria-pressed="true" title="Names (L)">names</button><button id="pvx">close</button></div></div>
-  <div id="pvg"></div></div>
-
-<div id="tri" hidden role="dialog" aria-modal="true" aria-label="Triage">
-  <div class="pvh"><div class="row"><button id="trp" class="ico" aria-label="Previous">‹</button><span id="trn" class="mono"></span><button id="trnx" class="ico" aria-label="Next">›</button></div>
-  <div class="row"><span class="note hk">← → move · 1–5 stars · ` clear · A add to collection · E edit · Esc close</span><button id="tre">edit</button><button id="trx">close</button></div></div>
-  <div id="trg"></div>
-  <div class="trf"><div><b id="trname" class="mono"></b><div id="trtags" class="chips"></div></div><div class="row"><div id="trst" class="stars big"></div><button id="tra" class="pri">+ collection</button></div></div>
-</div>
-
+<main id="app" class="gc"></main>
+<div id="curve" class="gc" role="dialog" aria-label="Curve" hidden></div>
+<div id="ghost" class="ghost"></div>
 <div id="toast" role="status"></div>
 <script type="module" src="app.js"></script>
 </body></html>
