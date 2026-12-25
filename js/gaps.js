@@ -2,22 +2,19 @@
 import { S, all, by, coll, isArch, V } from './store.js';
 import { graded } from './grade.js';
 import { lch, r2h, unlch } from './color.js';
+import { GREY, ALL_GREY, NAMES, HUES, hueName, hueColor as hueAt } from './hue.js';
 import { key } from './auto.js';
 import { btn, seg, esc } from './ui.js';
 import { split, tile } from './views.js';
 
-/* ---- the judgment calls, all in one place ---- */
-const GREY = .04;          // OKLCH chroma under this counts as grey
+/* ---- the judgment calls: these, and what counts as grey in hue.js ---- */
 const PART = 5;            // percent of a gradient a color has to fill to count
-const ALL_GREY = .05;      // all grey: nothing in it goes over this chroma (a barely tinted stop is fine)
 const BROWN = { from: 25, to: 100, chroma: .13, light: .65, strays: 5 }; // brown: these hues, up to this chroma, some of it darker than `light`, at most this percent anything else
 const NEUTRAL = .01;       // greys under this chroma are neither warm nor cool
 const BANDS = [['light', .76, .86, .07], ['mid', .56, .66, .13], ['deep', .36, .46, .11], ['dark', 0, .3, .07]]; // name, lowest lightness, and the lightness and chroma a square is drawn in
 const GREYS = [['warm grey', .022, 65], ['neutral grey', 0, 0], ['cool grey', .022, 255]];
-const NAMES = [[0, 'pink'], [1.6, 'red'], [3.8, 'orange'], [6.6, 'yellow'], [9.5, 'green'], [12.4, 'teal'], [14.6, 'cyan'], [17.2, 'blue'], [19.7, 'violet'], [22, 'magenta']];
 
-const deg = i => i * 15 + 7.5, hueName = i => NAMES.map(([a, n]) => [Math.min(Math.abs(a - i), 24 - Math.abs(a - i)), n]).sort((a, b) => a[0] - b[0])[0][1];
-const hueColor = (i, r) => r2h(unlch([BANDS[r][2], BANDS[r][3], deg(i)])), greyColor = (i, r) => r2h(unlch([BANDS[r][2], GREYS[i][1], GREYS[i][2]]));
+const hueColor = (i, r) => hueAt(i, BANDS[r][2], BANDS[r][3]), greyColor = (i, r) => r2h(unlch([BANDS[r][2], GREYS[i][1], GREYS[i][2]]));
 
 // What one gradient holds, as a set of names: h:hue, c:band:hue, g:band:grey, grey, brown. Cached by content.
 const memo = new Map();
@@ -42,7 +39,7 @@ const title = k => { const [t, a, b] = k.split(':'); return t === 'h' ? hueName(
 
 export function gaps() {
   const list = scope(), n = {}; for (const g of list) for (const k of holds(g)) n[k] = (n[k] || 0) + 1;
-  const c = k => n[k] || 0, H = [...Array(24).keys()], top = Math.max(1, c('grey'), c('brown'), ...H.map(i => c(`h:${i}`)));
+  const c = k => n[k] || 0, H = HUES, top = Math.max(1, c('grey'), c('brown'), ...H.map(i => c(`h:${i}`)));
   const tip = (k, start) => { const v = c(k), t = title(k); return `aria-label="${t}, ${v}" title="${t}: ${v ? v + (v > 1 ? ' gradients' : ' gradient') : 'none'}. Click to ${start || !v ? 'start one' : 'see ' + (v > 1 ? 'them' : 'it')}"`; };
   const bar = (k, color, start) => `<button type="button" class="gb${S.gap === k ? ' on' : ''}" data-a="gap:${k}" ${tip(k, start)}><b>${c(k)}</b><i class="${c(k) ? '' : 'none'}" style="${c(k) ? `height:${(c(k) / top * 100).toFixed(1)}%;background:${color}` : ''}"></i></button>`;
   const cell = (k, color) => { const v = c(k); return `<button type="button" class="gs${S.gap === k ? ' on' : ''}" data-a="gap:${k}" ${tip(k)}><i class="${v ? '' : 'none'}" style="${v ? `width:${(9 + 15 * Math.sqrt(Math.min(v, 12) / 12)).toFixed(1)}px;background:${color}` : ''}"></i></button>`; };

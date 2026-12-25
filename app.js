@@ -9,7 +9,8 @@ import { $, $$, put, say, copyText, ask, down } from './js/ui.js';
 import * as vw from './js/views.js';
 import * as bd from './js/builder.js';
 import { gaps, picked, startFor } from './js/gaps.js';
-import { same, twins } from './js/auto.js';
+import { same, twins, once } from './js/auto.js';
+import { byHue, lined } from './js/hue.js';
 
 const app = $('#app'), root = document.documentElement;
 
@@ -19,7 +20,7 @@ function settle() { // keeps the selection on something that exists
   if (S.scene === 'build' && !by(S.sel)) S.scene = 'catalog'; if (S.scene === 'full' && !by(S.sel)) S.scene = 'catalog'; const g = by(S.sel); if (g) S.stop = cl(S.stop, 0, g.stops.length - 1);
 }
 function draw() {
-  settle(); const s = S.scene; if (s !== 'add' && im.pic()) im.clear(); if (s !== 'build') bd.closeCurve(); root.dataset.theme = V.theme;
+  settle(); S.line = lined(); const s = S.scene; if (s !== 'add' && im.pic()) im.clear(); if (s !== 'build') bd.closeCurve(); root.dataset.theme = V.theme;
   put(app, vw.topBar() + (s === 'build' ? bd.builder() : s === 'cull' ? vw.cull() : s === 'compare' ? vw.compare() : s === 'gaps' ? gaps() : vw.catalog()) + (s === 'add' ? vw.addPanel() : s === 'export' ? vw.exportPanel() : s === 'full' ? vw.preview() : ''));
   for (const i of $$('input:not([type=file]),textarea', app)) { if (i === document.activeElement && i.id !== 'out') continue; const v = i.id === 'out' ? FORMATS[V.fmt].out(vw.exportIds()) : i.id === 'pb' ? S.paste : i.getAttribute('value') || ''; if (i.value !== v) i.value = v; }
   const c = $('#pic'), m = im.pic(); if (c && c._pic !== m) { c.getContext('2d').putImageData(m, 0, 0); c._pic = m; }
@@ -33,24 +34,27 @@ const from = () => { if (S.scene !== 'build') S.from = S.scene === 'gaps' ? 'gap
 const opened = () => { S.rev = JSON.stringify(cur()); };
 const build = id => { from(); S.sel = id; S.stop = 0; S.scene = 'build'; opened(); };
 function added(ids) { S.sel = ids[0]; S.scene = 'catalog'; S.q = S.tag = ''; if (V.view === 'archive') V.view = 'all'; keep(); say(ids.length > 1 ? `Added ${ids.length} to New` : `${label(by(ids[0]))} is in New`); show(); }
+const have = g => { const t = all().filter(x => same(x, g)); return (t.find(x => !isArch(x.id)) || t[0])?.id; }; // the one that looks the same, if any
+// One gradient goes straight in. A list opens in Add, where it can also become a collection.
+function arrive(list, text) { if (list.length < 2) return bring(list); S.paste = text; S.found = list; A.scene('add'); }
 // Adds what the library doesn't have yet and jumps to the first one, new or not.
 function bring(list) {
-  const had = [], fresh = list.filter(g => { const t = all().filter(x => same(x, g)); if (t.length) had.push((t.find(x => !isArch(x.id)) || t[0]).id); return !t.length; });
+  const had = [], fresh = list.filter(g => { const id = have(g); if (id) had.push(id); return !id; });
   if (fresh.length) { added(st.add(fresh)); if (had.length) say(`Added ${fresh.length} to New. You already had ${had.length}`); return; }
   const id = had[0], away = isArch(id); S.sel = id; S.scene = 'catalog'; S.q = S.tag = ''; V.view = away ? 'archive' : 'all'; show();
   say(had.length > 1 ? `You already have all ${had.length}` : `You already have this one${away ? ', in the archive' : ''}`);
 }
 let asked = false; const keep = () => { if (!asked) { asked = true; navigator.storage?.persist?.().catch(() => { }); } }; // asks the browser not to clear the library
-const byRank = () => { const r = id => { const i = coll().ids.indexOf(id); return i < 0 ? 1e6 : i; }; S.cmp.sort((a, b) => r(a) - r(b)); };
+const byRank = () => { const L = lined(), r = id => { const i = L.indexOf(id); return i < 0 ? 1e6 : i; }; S.cmp.sort((a, b) => r(a) - r(b)); };
 const near = () => (S.scene === 'gaps' ? picked() : S.scene === 'catalog' ? vw.groups().flatMap(f => f.list) : []).map(g => g.id);
 const A = {
   none() { }, scene(x) { if (x === 'catalog' && (S.scene === 'build' || S.scene === 'full') && S.from) { x = S.from; S.from = ''; } else if (x === 'build' || x === 'full') from(); if (x === 'cull') vw.makeQueue(); if (x !== 'catalog' && V.view === 'archive' && x !== 'full' && x !== 'build') V.view = 'all'; if (x === 'build') { if (!cur()) return; S.stop = 0; opened(); } if (x === 'compare') { byRank(); if (S.cmp.length && !S.cmp.includes(S.sel)) S.sel = S.cmp[0]; } S.scene = x; },
   export() { S.scope = 'coll'; S.scene = 'export'; }, theme() { V.theme = V.theme === 'dark' ? 'light' : 'dark'; }, menu(x) { S.menu = S.open === x ? '' : x; },
-  undo() { bd.closeCurve(); say(st.undo() ? 'Undone' : 'Nothing to undo'); byRank(); }, redo() { bd.closeCurve(); say(st.redo() ? 'Redone' : 'Nothing to redo'); byRank(); },
+  undo() { bd.closeCurve(); say(st.undo() ? 'Undone' : 'Nothing to undo'); if (coll().id !== V.coll) V.coll = S.back || coll().id; byRank(); }, redo() { bd.closeCurve(); say(st.redo() ? 'Redone' : 'Nothing to redo'); byRank(); },
   // catalog
   sel(id) { S.sel = id; }, view(x) { V.view = x; const L = vw.shown(); if (!L.some(g => g.id === S.sel)) S.sel = L[0]?.id || S.sel; }, group(x) { V.group = x; }, tag(...t) { t = t.join(':'); S.tag = S.tag === t ? '' : t; },
   star(id, k) { snap(); if (D.stars[id] === +k) delete D.stars[id]; else D.stars[id] = +k; },
-  collect() { if (!cur()) return; const c = coll(), i = c.ids.indexOf(S.sel); snap(); if (i >= 0) { c.ids.splice(i, 1); say(`Taken out of ${c.name}`); } else { st.unarchive(S.sel); c.ids.push(S.sel); say(`Number ${c.ids.length} in ${c.name}`); } },
+  collect() { if (!cur()) return; const c = coll(), i = c.ids.indexOf(S.sel); snap(); if (i >= 0) { c.ids.splice(i, 1); say(`Taken out of ${c.name}`); } else { st.unarchive(S.sel); c.ids.push(S.sel); say(`Number ${lined().indexOf(S.sel) + 1} in ${c.name}${byHue() ? ' by hue, last in your order' : ''}`); } },
   arch() { if (!cur()) return; const L = near(), i = L.indexOf(S.sel), was = isArch(S.sel), next = L[i + 1] || L[i - 1]; snap(); if (was) st.unarchive(S.sel); else st.archive([S.sel]); say(was ? 'Back in the catalog' : 'Archived. Undo brings it back'); if (next) S.sel = next; show(); },
   remove() { if (!cur()) return; const L = near(), i = L.indexOf(S.sel), t = label(cur()); snap(); st.remove(S.sel); S.sel = L[i + 1] || L[i - 1] || ''; say(`Deleted ${t}. Undo brings it back`); show(); },
   dedupe() { const n = st.dedupe(twins(all().filter(g => !isArch(g.id)))); say(`Removed ${n} ${n > 1 ? 'duplicates' : 'duplicate'}. Undo brings ${n > 1 ? 'them' : 'it'} back`); },
@@ -59,7 +63,8 @@ const A = {
     S.gap = ''; const [id] = st.add([make(startFor(k))]); keep(); build(id); S.stop = 1; if (V.scope === 'coll') say(`Space puts it in ${coll().name}`); }, gapscope(x) { V.scope = x; },
   mark() { const i = S.cmp.indexOf(S.sel); if (i >= 0) S.cmp.splice(i, 1); else if (!cur() || isArch(S.sel)) return; else if (S.cmp.length > 3) say('Four is the most you can compare'); else S.cmp.push(S.sel); }, clear() { S.cmp = []; if (S.scene === 'compare') S.scene = 'catalog'; }, uncmp(id) { S.cmp = S.cmp.filter(x => x !== id); },
   // collections
-  coll(id) { V.coll = id; }, async newcoll() { const n = await ask('New collection', '', 'create'); if (!n) return; snap(); const id = st.uid(); D.colls.push({ id, name: n, ids: [] }); V.coll = id; },
+  sort(x) { V.order = x; }, bar(i) { S.bar = S.bar === +i ? -1 : +i; if (S.bar >= 0) requestAnimationFrame(() => $('.slot:not(.off)')?.scrollIntoView({ block: 'nearest' })); },
+  coll(id) { V.coll = id; S.bar = -1; }, async newcoll() { const n = await ask('New collection', '', 'create'); if (!n) return; snap(); const id = st.uid(); D.colls.push({ id, name: n, ids: [] }); V.coll = id; },
   async renamecoll() { const c = coll(), n = await ask('Rename collection', c.name, 'rename'); if (n) { snap(); coll().name = n; } }, delcoll() { if (D.colls.length < 2) return; const c = coll(); snap(); D.colls.splice(D.colls.indexOf(c), 1); V.coll = D.colls[0].id; say(`Deleted ${c.name}. Its gradients are still in the catalog`); },
   // cull and compare
   step(d) { S.at = cl(S.at + +d, 0, S.queue.length); const L = vw.cullIds(); if (L.length) S.sel = L.find(isNew) || L[0]; },
@@ -76,12 +81,18 @@ const A = {
   curve(k) { bd.openCurve(k, $(`[data-a="curve:${k}"]`), draw); }, curveeven() { const k = bd.curveOpen(); snap(); bd.effect(k).along = null; bd.closeCurve(); }, curveclose() { bd.closeCurve(); },
   // add
   pic(d) { im.go(cl(im.I.at + +d, 0, im.I.pics.length - 1)); }, imode(x) { im.I.mode = x; }, imclear() { im.I[im.I.mode] = []; }, imadd() { const g = im.sample(), more = im.I.at < im.I.pics.length - 1; if (!g) return; bring([g]); if (more) { S.scene = 'add'; im.go(im.I.at + 1); } }, pasteadd() { if (!S.found.length) return; const f = S.found; S.paste = ''; S.found = []; bring(f); },
+  async pastecoll() { // all of them in the order they came in, using the ones already here. One undo takes it all back
+    const f = S.found; if (f.length < 2) return; const name = await ask('New collection', '', 'create'); if (!name) return; snap(); const old = f.map(have), fresh = st.add(f.filter((_, i) => !old[i])), had = new Set(old.filter(Boolean)).size;
+    let k = 0; const ids = [...new Set(old.map(id => id || fresh[k++]))], id = st.uid(); ids.filter(isArch).forEach(st.unarchive); D.colls.push({ id, name, ids }); S.back = coll().id; A.coll(id);
+    S.paste = ''; S.found = []; S.sel = ids[0]; S.scene = 'catalog'; S.q = S.tag = ''; keep(); show(); say(`${ids.length} in ${name}${had ? `. You already had ${had}` : ''}`);
+  },
   // export and backup
   scope(x) { S.scope = x; }, fmt(x) { V.fmt = x; }, copy() { copyText(FORMATS[V.fmt].out(vw.exportIds()), 'Copied. Paste it anywhere', $('#out')); }, savefile() { download(fileName(S.scope === 'coll' ? coll().name : label(cur()), V.fmt), FORMATS[V.fmt].out(vw.exportIds())); },
   savebackup() { const d = new Date(), z = n => String(n).padStart(2, '0'); download(`gradients-${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}.json`, backupText()); V.backup = Date.now(); say('Backup saved to your downloads'); },
 };
+const locked = () => say('Switch to my order to move things');
 function moveCmp(i, j) { // the collection takes over the new order, in the places these already held
-  if (i < 0 || j < 0 || j >= S.cmp.length || i === j) return; if (S.cdrag == null) snap(); S.cmp.splice(j, 0, S.cmp.splice(i, 1)[0]);
+  if (i < 0 || j < 0 || j >= S.cmp.length || i === j) return; if (S.cdrag == null && !byHue()) snap(); S.cmp.splice(j, 0, S.cmp.splice(i, 1)[0]); if (byHue()) return; // your order isn't showing, so it stays
   const L = coll().ids, m = S.cmp.filter(x => L.includes(x)), at = m.map(x => L.indexOf(x)).sort((a, b) => a - b); at.forEach((p, k) => L[p] = m[k]);
 }
 const act = async (k, ...r) => { if (!A[k]) return; S.open = S.menu; S.menu = ''; const p = A[k](...r); draw(); if (p?.then) { await p; draw(); } };
@@ -130,7 +141,7 @@ document.addEventListener('keydown', e => {
   if ((e.ctrlKey || e.metaKey) && (k === 'z' || k === 'y') && !typing(t)) { e.preventDefault(); act(k === 'y' || e.shiftKey ? 'redo' : 'undo'); return; }
   if (typing(t)) { if (k === 'enter' && t.tagName === 'INPUT') { t.blur(); } else if (k === 'escape') { if (t.id !== 'nm' && t.id !== 'q') t.value = t.getAttribute('value') || ''; t.blur(); } return; }
   if (e.ctrlKey || e.metaKey || e.altKey || t.closest?.('#curve')) return;
-  const grip = t.closest?.('.grip'); if (grip && (k === 'arrowup' || k === 'arrowdown')) { e.preventDefault(); const L = coll().ids, i = +grip.dataset.g, j = i + (k === 'arrowup' ? -1 : 1); if (L[j]) { snap(); [L[i], L[j]] = [L[j], L[i]]; draw(); $$('.grip')[j]?.focus(); } return; }
+  const grip = t.closest?.('.grip'); if (grip && (k === 'arrowup' || k === 'arrowdown')) { e.preventDefault(); if (byHue()) { locked(); return; } const L = coll().ids, i = +grip.dataset.g, j = i + (k === 'arrowup' ? -1 : 1); if (L[j]) { snap(); [L[i], L[j]] = [L[j], L[i]]; draw(); $$('.grip')[j]?.focus(); } return; }
   const f = onKey(k, e); if (!f) return; e.preventDefault(); if (t !== document.body) t.blur?.(); f();
 });
 document.addEventListener('keyup', e => { if (e.key.toLowerCase() === 'b' && S.before) { S.before = false; draw(); } });
@@ -151,16 +162,17 @@ document.addEventListener('input', e => { const t = e.target; if (t.id === 'q') 
 async function take(files) {
   const pics = files.filter(f => /^image\//.test(f.type)), rest = files.filter(f => !pics.includes(f)); S.menu = '';
   if (pics.length) { if (await im.open(pics)) { S.scene = 'add'; bd.closeCurve(); } else say('That picture would not open'); }
-  for (const f of rest) { const t = await f.text(), lib = backupIn(t); if (lib) { const r = st.mergeLibrary(lib); if (r) { S.scene = 'catalog'; S.sel = ''; S.q = S.tag = ''; keep(); say(r.added ? `Added ${r.added} from the backup${r.had ? `. ${r.had} were already here` : ''}` : 'Everything in that backup is already here'); } else say('That backup is not complete, so nothing changed'); } else { const g = parse(t); g.length ? bring(g) : say('No gradients found in that file'); } }
+  const lists = [], texts = []; for (const f of rest) { const t = await f.text(), lib = backupIn(t); if (lib) { const r = st.mergeLibrary(lib); if (r) { S.scene = 'catalog'; S.sel = ''; S.q = S.tag = ''; keep(); say(r.added ? `Added ${r.added} from the backup${r.had ? `. ${r.had} were already here` : ''}` : 'Everything in that backup is already here'); } else say('That backup is not complete, so nothing changed'); } else { const g = parse(t); g.length ? (lists.push(...g), texts.push(t)) : say('No gradients found in that file'); } }
+  if (lists.length) arrive(once(lists), texts.length > 1 ? '' : texts[0]);
   draw();
 }
 document.addEventListener('change', e => { const t = e.target; if (t.type === 'file' && t.files.length) { take([...t.files]); t.value = ''; } });
 document.addEventListener('paste', e => {
   const d = e.clipboardData, files = [...d.files]; if (e.target.closest?.('.ask')) return; if (files.length) { e.preventDefault(); take(files); return; } if (typing(e.target)) return;
-  e.preventDefault(); const g = parse(d.getData('text')); g.length ? bring(g) : say('No gradient in what you pasted'); draw();
+  e.preventDefault(); const t = d.getData('text'), g = parse(t); g.length ? arrive(g, t) : say('No gradient in what you pasted'); draw();
 });
 document.addEventListener('dragover', e => e.preventDefault());
-document.addEventListener('drop', e => { e.preventDefault(); const f = [...e.dataTransfer.files]; if (f.length) take(f); else { const g = parse(e.dataTransfer.getData('text')); if (g.length) { bring(g); draw(); } } });
+document.addEventListener('drop', e => { e.preventDefault(); const f = [...e.dataTransfer.files]; if (f.length) take(f); else { const t = e.dataTransfer.getData('text'), g = parse(t); if (g.length) { arrive(g, t); draw(); } } });
 
 /* ---- drags, named by data-d="kind:argument" ---- */
 const drag = { done: false }, ghost = $('#ghost'); let dr = null, frame = 0;
@@ -194,14 +206,15 @@ function move(e) {
   else if (k === 'tile' || k === 'slot') moveToList(e); else if (k === 'cmp') { const C = $$('.ci').map(q => q.getBoundingClientRect()); let j = C.findIndex(b => V.lay === 'stack' ? e.clientY < b.bottom : e.clientX < b.right); if (j < 0) j = C.length - 1; if (j !== S.cdrag) { moveCmp(S.cdrag, j); S.cdrag = j; } }
 }
 function moveToList(e) { // a tile or a row over the ranked list takes its place there while you drag
-  const L = coll().ids, ol = $('.slots'); if (!ol) return; const r = ol.getBoundingClientRect(), inside = e.clientX > r.left - 10 && e.clientX < r.right + 10 && e.clientY > r.top - 20 && e.clientY < r.bottom + 20, i = L.indexOf(dr.id);
-  if (inside || dr.k === 'slot') { let j = $$('.slot', ol).findIndex(q => e.clientY < q.getBoundingClientRect().bottom); if (j < 0) j = L.length; if (i >= 0) { j = Math.min(j, L.length - 1); if (i !== j) L.splice(j, 0, L.splice(i, 1)[0]); } else L.splice(j, 0, dr.id); S.drag = L.indexOf(dr.id); } else if (!dr.had && i >= 0) { L.splice(i, 1); S.drag = null; }
+  const L = coll().ids, ol = $('.slots'), hue = byHue(); if (!ol) return; const r = ol.getBoundingClientRect(), inside = e.clientX > r.left - 10 && e.clientX < r.right + 10 && e.clientY > r.top - 20 && e.clientY < r.bottom + 20, i = L.indexOf(dr.id);
+  if (inside || dr.k === 'slot') { let j = $$('.slot', ol).findIndex(q => e.clientY < q.getBoundingClientRect().bottom); if (j < 0 || hue) j = L.length; if (i >= 0) { j = Math.min(j, L.length - 1); if (i !== j && !hue) L.splice(j, 0, L.splice(i, 1)[0]); } else L.splice(j, 0, dr.id); S.drag = lined().indexOf(dr.id); } else if (!dr.had && i >= 0) { L.splice(i, 1); S.drag = null; }
   if (dr.k === 'tile') ghost.style.cssText = `display:${inside ? 'none' : 'block'};left:${e.clientX + 8}px;top:${e.clientY - 30}px;${down(dr.id)}`;
 }
 document.addEventListener('pointermove', e => {
   if (!dr) return;
   if (dr.wait) {
     if (Math.hypot(e.clientX - dr.x, e.clientY - dr.y) < 4) return; dr.wait = false; drag.done = true;
+    if (dr.k === 'slot' && byHue()) { dr = null; locked(); return; }
     if (!dr.snapped) { snap(); if (dr.k === 'cmp') S.cdrag = +dr.a; else { dr.id = dr.k === 'slot' ? coll().ids[dr.a] : dr.a; dr.had = coll().ids.includes(dr.id); if (isArch(dr.id)) { dr = null; return; } S.sel = dr.id; } }
   }
   dr.e = e; if (dr.k === 'path') move(e); if (frame) return; frame = requestAnimationFrame(() => { frame = 0; if (!dr?.e) return; if (dr.k !== 'path') move(dr.e); draw(); });
@@ -209,7 +222,7 @@ document.addEventListener('pointermove', e => {
 function end(e) {
   if (!dr) return; const d = dr; if (d.e && !d.wait && d.k !== 'path' && d.k !== 'before') move(d.e); dr = null; S.before = false; S.drag = S.cdrag = null; ghost.style.display = 'none';
   if (d.k === 'stop') { d.el.classList.remove('kill'); if (d.off) bd.delStop(+d.a); }
-  if (['sv', 'hue', 'ch'].includes(d.k)) recent(bd.cur().stops[S.stop].c); if (d.k !== 'tile' && d.k !== 'slot' && d.k !== 'cmp') unsnap(); if (!d.wait) setTimeout(() => drag.done = false, 60); draw();
+  if (['sv', 'hue', 'ch'].includes(d.k)) recent(bd.cur().stops[S.stop].c); unsnap(); if (!d.wait) setTimeout(() => drag.done = false, 60); draw();
 }
 document.addEventListener('pointerup', end); document.addEventListener('pointercancel', end);
 

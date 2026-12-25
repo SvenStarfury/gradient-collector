@@ -2,6 +2,7 @@
 import { D, S, V, all, by, coll, isArch, isKept, isNew, no, label, canUndo, canRedo } from './store.js';
 import { measure, lookalikes, twins, TAGS } from './auto.js';
 import { FORMATS } from './io.js';
+import { HUES as PARTS, hueName, hueColor, part, byHue, lined } from './hue.js';
 import { I, pic, ratio, colorAt, sample } from './image.js';
 import { r2h } from './color.js';
 import { btn, seg, stars, named, esc, ic, across, down, loose } from './ui.js';
@@ -25,7 +26,7 @@ export function groups() {
   if (V.group === 'stars') o.sort((a, b) => (D.stars[b.list[0].id] || 0) - (D.stars[a.list[0].id] || 0)); if (V.group === 'tag') o.sort((a, b) => b.list.length - a.list.length); return o;
 }
 export const tile = g => {
-  const id = g.id, r = coll().ids.indexOf(id), t = esc(label(g));
+  const id = g.id, r = S.line.indexOf(id), t = esc(label(g));
   return `<button type="button" class="t${S.sel === id ? ' sel' : ''}" data-a="sel:${id}" data-d="tile:${id}" style="${down(id)}" aria-label="${t}" title="${t}">${r >= 0 ? `<span class="plate n">${r + 1}</span>` : V.view === 'all' && isNew(id) ? '<span class="plate top">new</span>' : ''}${D.stars[id] ? `<span class="plate">★${D.stars[id]}</span>` : ''}${S.cmp.includes(id) ? `<span class="plate cm">${ic('compare')}</span>` : ''}</button>`;
 };
 const archRow = n => `<div class="arch">${ic('arch')}<span>${n ? 'Archive' : 'The old gradients are in the archive'}</span><span class="cnt">${D.arch.length}</span><span class="sl s">${D.arch.slice(0, 40).map(id => `<i style="${down(id)}"></i>`).join('')}</span><span class="grow"></span>${btn('Look inside', 'view:archive', { off: !D.arch.length })}</div>`;
@@ -44,10 +45,14 @@ export const split = (left, solo) => `<div class="rk${solo ? ' solo' : ''}">${le
 
 /* ---- the ranked collection on the right ---- */
 export function collPane() {
-  const c = coll(), L = c.ids, un = L.filter(id => !by(id).name).length;
+  const c = coll(), L = S.line, un = L.filter(id => !by(id).name).length, hue = byHue(), n = Array(25).fill(0); for (const id of L) n[part(by(id))]++;
+  const top = Math.max(1, ...n), on = n[S.bar] ? S.bar : -1, what = i => i > 23 ? 'all grey' : hueName(i), many = i => `${n[i] || 'no'} gradient${n[i] === 1 ? '' : 's'}`;
+  const bar = i => `<button type="button" class="gb${on === i ? ' on' : ''}" data-a="bar:${i}"${n[i] ? '' : ' disabled'} aria-pressed="${on === i}" aria-label="${what(i)}, ${many(i)}" title="${what(i)}: ${many(i)}${n[i] ? on === i ? '. Click to clear' : '. Click to find ' + (n[i] > 1 ? 'them' : 'it') : ''}"><b>${n[i] || ''}</b><i class="${n[i] ? '' : 'none'}" style="${n[i] ? `height:calc((100% - 20px)*${(n[i] / top).toFixed(3)});background:${i > 23 ? '#8B8B8B' : hueColor(i)}` : ''}"></i></button>`;
   return `<div class="row"><span class="ttl">collections</span><span class="scroll">${seg(D.colls.map(k => [k.id, `${esc(k.name)} ${k.ids.length}`]), c.id, 'coll', 'Collection')}</span>${btn('', 'newcoll', { i: 'plus', l: 'New collection' })}${btn('', 'menu:coll', { i: 'dots', l: 'Rename or delete this collection', c: S.menu === 'coll' ? 'on' : '' })}${S.menu === 'coll' ? `<div class="menu" style="right:12px;top:42px"><button type="button" data-a="renamecoll">Rename ${esc(c.name)}</button><button type="button" data-a="delcoll"${D.colls.length < 2 ? ' disabled' : ''}>Delete ${esc(c.name)}</button></div>` : ''}</div>
- <ol class="slots">${L.map((id, i) => `<li class="slot${S.drag === i ? ' drag' : ''}${S.sel === id ? ' sel' : ''}" data-d="slot:${i}"><span class="n">${i + 1}</span><button type="button" class="rp" data-a="sel:${id}" style="${across(id)}" aria-label="Select ${esc(label(by(id)))}"></button>${named(by(id))}${stars(id)}<button type="button" class="grip" data-a="none" data-g="${i}" aria-label="Move ${esc(label(by(id)))}, arrow keys work">${ic('grip')}</button></li>`).join('')}${L.length ? '' : '<li class="hint">Drag a gradient here, or press Space on one. This order is the order it exports in.</li>'}</ol>
- <div class="foot"><span class="mut">${L.length ? `${L.length} in order${un ? `, ${un} unnamed` : ''}` : 'Empty'}</span><span class="grow"></span>${btn('Export', 'export', { c: 'pri', i: 'send', off: !L.length })}</div>`;
+ <div class="row"><span class="mut">sort</span>${seg([['mine', 'my order'], ['hue', 'hue']], hue ? 'hue' : 'mine', 'sort', 'Sort the collection')}<span class="grow"></span><span class="mut nm">${on < 0 ? 'Click a bar to find its gradients' : `${many(on)}, ${on > 23 ? 'all grey' : 'mostly ' + what(on)}`}</span></div>
+ <div class="bars sm" role="group" aria-label="Gradients by their strongest color"><span class="h24">${PARTS.map(bar).join('')}</span>${bar(24)}</div>
+ <ol class="slots${hue ? ' fixed' : ''}">${L.map((id, i) => `<li class="slot${on >= 0 && part(by(id)) !== on ? ' off' : ''}${S.drag === i ? ' drag' : ''}${S.sel === id ? ' sel' : ''}" data-d="slot:${i}"><span class="n">${i + 1}</span><button type="button" class="rp" data-a="sel:${id}" style="${across(id)}" aria-label="Select ${esc(label(by(id)))}"></button>${named(by(id))}${stars(id)}<button type="button" class="grip" data-a="none" data-g="${i}" ${hue ? 'aria-disabled="true" title="Switch to my order to move it" ' : ''}aria-label="Move ${esc(label(by(id)))}, ${hue ? 'only in my order' : 'arrow keys work'}">${ic('grip')}</button></li>`).join('')}${L.length ? '' : '<li class="hint">Drag a gradient here, or press Space on one. It exports in the order you see here.</li>'}</ol>
+ <div class="foot"><span class="mut">${L.length ? `${L.length} ${hue ? 'by hue' : 'in order'}${un ? `, ${un} unnamed` : ''}` : 'Empty'}</span><span class="grow"></span>${btn('Export', 'export', { c: 'pri', i: 'send', off: !L.length })}</div>`;
 }
 
 /* ---- cull: one lookalike group at a time, only groups with something new in them ---- */
@@ -67,8 +72,8 @@ export function cull() {
 
 /* ---- compare: 2 to 4, all in view at the same time ---- */
 export function compare() {
-  const L = coll().ids, c = S.cmp, name = esc(coll().name);
-  return split(`<section class="pane"><div class="row">${btn('', 'scene:catalog', { i: 'back', l: 'Back to the catalog, Q' })}<span class="ttl">compare</span><span class="cnt">${c.length}</span>${seg([['stack', 'stacked'], ['side', 'side by side']], V.lay, 'lay', 'Layout')}<span class="mut">${c.length > 1 ? `Drag them into order, and the ${name} collection follows` : 'Pick 2 to 4 in the catalog with C'}</span><span class="grow"></span>${btn('Clear', 'clear')}</div>
+  const L = S.line, c = S.cmp, name = esc(coll().name);
+  return split(`<section class="pane"><div class="row">${btn('', 'scene:catalog', { i: 'back', l: 'Back to the catalog, Q' })}<span class="ttl">compare</span><span class="cnt">${c.length}</span>${seg([['stack', 'stacked'], ['side', 'side by side']], V.lay, 'lay', 'Layout')}<span class="mut">${c.length > 1 ? byHue() ? `${name} is sorted by hue, so dragging here won't change your order` : `Drag them into order, and the ${name} collection follows` : 'Pick 2 to 4 in the catalog with C'}</span><span class="grow"></span>${btn('Clear', 'clear')}</div>
  <div class="cmp ${V.lay}">${c.map((id, i) => { const r = L.indexOf(id); return `<div class="ci${S.sel === id ? ' sel' : ''}${S.cdrag === i ? ' drag' : ''}"><button type="button" class="rp" data-a="sel:${id}" data-d="cmp:${i}" style="${V.lay === 'stack' ? across(id) : down(id)}" aria-label="Select ${esc(label(by(id)))}"></button><div class="cb">${named(by(id))}${stars(id)}<span class="chip auto">${r < 0 ? 'not collected' : `${r + 1} in ${name}`}</span><span class="row tight">${btn('', `cmove:${i}:-1`, { i: V.lay === 'stack' ? 'up' : 'back', l: 'Move it forward, Shift E', off: !i })}${btn('', `cmove:${i}:1`, { i: V.lay === 'stack' ? 'down' : 'next', l: 'Move it back, Shift D', off: i === c.length - 1 })}${btn('', `uncmp:${id}`, { i: 'x', l: 'Take it out of the compare' })}</span></div></div>`; }).join('')}</div></section>`);
 }
 
@@ -82,14 +87,14 @@ export function addPanel() {
  <div class="row"><span class="rp bar" style="${g ? loose('img', g) : ''}"></span>${btn('Add to new', 'imadd', { c: 'pri', off: !g })}</div>` : ''}</section>
  <section><div class="sech"><span class="ttl">paste</span></div><textarea id="pb" spellcheck="false" placeholder="CSS, color codes, a Coolors link or JSON" aria-label="Paste CSS, color codes, a Coolors link or JSON"></textarea>
  <div class="fnd scr">${n ? S.found.map((f, i) => `<div class="row"><span class="rp" style="${loose('f' + i, f)}"></span><span class="nm">${esc(f.name || f.stops.length + ' colors')}</span></div>`).join('') : `<p class="mut">${S.paste.trim() ? 'No gradient in there. It needs at least two colors.' : 'What it finds shows up here before you add it.'}</p>`}</div>
- <div class="row"><span class="mut">${n ? `Found ${n === 1 ? 'one gradient' : n + ' gradients'} in ${from}${from === 'CSS' ? ', kept exactly as the site blends it' : ''}` : ''}</span><span class="grow"></span>${btn(n > 1 ? `Add ${n} to new` : 'Add to new', 'pasteadd', { c: 'pri', off: !n })}</div></section></div></div></div>`;
+ <div class="row"><span class="mut">${n ? `Found ${n === 1 ? 'one gradient' : n + ' gradients'} in ${from}${from === 'CSS' ? ', kept exactly as the site blends it' : ''}` : ''}</span><span class="grow"></span>${btn('New collection', 'pastecoll', { off: n < 2, l: 'Put two or more in a new collection, in this order' })}${btn(n > 1 ? `Add ${n} to new` : 'Add to new', 'pasteadd', { c: 'pri', off: !n })}</div></section></div></div></div>`;
 }
 
 /* ---- export ---- */
-export const exportIds = () => S.scope === 'coll' || !by(S.sel) ? coll().ids : [S.sel];
+export const exportIds = () => S.scope === 'coll' || !by(S.sel) ? lined() : [S.sel];
 export function exportPanel() {
   const ids = exportIds(), un = ids.map(by).filter(g => !g.name), c = coll();
-  return `<div class="scrim mid"><div class="dlg exp" role="dialog" aria-label="Export"><div class="row"><span class="ttl">export</span>${seg([['coll', `${esc(c.name)} ${c.ids.length}`], ...(by(S.sel) ? [['one', 'the selected one']] : [])], S.scope, 'scope', 'What')}<span class="grow"></span>${btn('', 'scene:catalog', { i: 'x', l: 'Close, Q' })}</div>
+  return `<div class="scrim mid"><div class="dlg exp" role="dialog" aria-label="Export"><div class="row"><span class="ttl">export</span>${seg([['coll', `${esc(c.name)} ${c.ids.length}`], ...(by(S.sel) ? [['one', 'the selected one']] : [])], S.scope, 'scope', 'What')}<span class="mut">${S.scope !== 'coll' ? '' : byHue() ? 'Sorted by hue' : 'In your own order'}</span><span class="grow"></span>${btn('', 'scene:catalog', { i: 'x', l: 'Close, Q' })}</div>
  <div class="ex2"><section><div class="stk scr">${ids.map((id, i) => `<div class="row"><span class="n">${i + 1}</span><span class="rp" style="${across(id)}"></span>${named(by(id))}</div>`).join('') || `<p class="mut">${esc(c.name)} is empty. Collect some gradients first.</p>`}</div>${un.length ? `<div class="warn"><span>${un.length === 1 ? 'One has' : un.length + ' have'} no name and will export as ${un.slice(0, 3).map(no).join(', ')}${un.length > 3 ? ' and so on' : ''}.</span>${btn(un.length === 1 ? 'Name it' : 'Name them', 'edit:' + un[0].id)}</div>` : ''}</section>
  <section><div class="row">${seg([['json', 'json'], ['css', 'css'], ['hex', 'hex'], ['blender', 'blender']], V.fmt, 'fmt', 'Format')}</div><textarea id="out" readonly spellcheck="false" wrap="off" aria-label="Export text"></textarea><div class="row"><span class="mut">${FORMATS[V.fmt].note}</span><span class="grow"></span>${btn('Save file', 'savefile', { i: 'save', off: !ids.length })}${btn('Copy', 'copy', { c: 'pri', i: 'copy', off: !ids.length })}</div></section></div></div></div>`;
 }

@@ -34,10 +34,10 @@ function firstStart() {
 }
 
 // What you were looking at. Saved apart from the library, and not part of undo.
-export const V = Object.assign({ theme: 'light', view: 'all', group: 'lookalike', match: .115, coll: '', lay: 'stack', mode: 'oklch', strip: 'coll', scope: 'coll', fmt: 'json', recent: ['#FF4A2E', '#2F6BFF', '#FFD23F', '#1F8A70', '#7A3CFF'], backup: 0 }, pickView(LS.get('gc-settings', {})));
-function pickView(s) { const o = {}; for (const k of ['theme', 'view', 'group', 'match', 'coll', 'lay', 'mode', 'strip', 'scope', 'fmt', 'recent', 'backup']) if (s && s[k] != null) o[k] = s[k]; return o; }
+export const V = Object.assign({ theme: 'light', view: 'all', group: 'lookalike', match: .115, coll: '', lay: 'stack', mode: 'oklch', strip: 'coll', scope: 'coll', order: 'mine', fmt: 'json', recent: ['#FF4A2E', '#2F6BFF', '#FFD23F', '#1F8A70', '#7A3CFF'], backup: 0 }, pickView(LS.get('gc-settings', {})));
+function pickView(s) { const o = {}; for (const k of ['theme', 'view', 'group', 'match', 'coll', 'lay', 'mode', 'strip', 'scope', 'order', 'fmt', 'recent', 'backup']) if (s && s[k] != null) o[k] = s[k]; return o; }
 // Where you are right now. Gone on reload.
-export const S = { scene: 'catalog', sel: '', tag: '', q: '', cmp: [], stop: 0, queue: [], at: 0, paste: '', found: [], scope: 'coll', roll: 0, menu: '', drag: null, cdrag: null, before: false, rev: '', gap: '', from: '' };
+export const S = { scene: 'catalog', sel: '', tag: '', q: '', cmp: [], stop: 0, queue: [], at: 0, paste: '', found: [], scope: 'coll', roll: 0, menu: '', drag: null, cdrag: null, before: false, rev: '', gap: '', bar: -1, line: [], back: '', from: '' }; // back: the collection to show again when a new one is undone; line: the collection in the order it shows
 let seen = ''; const saveView = () => { const s = JSON.stringify(V); if (s !== seen) { seen = s; LS.set('gc-settings', { ...LS.get('gc-settings', {}), ...V }); } };
 
 let saved = '', onFail = () => { };

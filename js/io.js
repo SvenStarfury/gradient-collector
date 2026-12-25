@@ -61,7 +61,7 @@ function find(t) {
 /* ---- out ---- */
 const slug = s => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'gradient';
 export const FORMATS = {
-  json: { ext: 'json', note: 'Names, blend, colors and positions, in your order', out: ids => '[\n' + ids.map(id => { const g = by(id), r = outRamp(g), blend = BLENDS.find(([k]) => k === r.interp)[1]; return `  { "name": ${JSON.stringify(label(g))}, "blend": "${blend}",${r.space === 'oklab' ? '' : ` "mix": "${r.space}",`}\n    "stops": [${r.stops.map(s => `{ "pos": ${+s.p.toFixed(4)}, "color": "${s.c}" }`).join(', ')}] }`; }).join(',\n') + '\n]' },
+  json: { ext: 'json', note: 'Names, blend, colors and positions', out: ids => '[\n' + ids.map(id => { const g = by(id), r = outRamp(g), blend = BLENDS.find(([k]) => k === r.interp)[1]; return `  { "name": ${JSON.stringify(label(g))}, "blend": "${blend}",${r.space === 'oklab' ? '' : ` "mix": "${r.space}",`}\n    "stops": [${r.stops.map(s => `{ "pos": ${+s.p.toFixed(4)}, "color": "${s.c}" }`).join(', ')}] }`; }).join(',\n') + '\n]' },
   css: { ext: 'css', note: 'One variable each', out: ids => ':root {\n' + ids.map(id => `  --${slug(label(by(id)))}: ${css(by(id))};`).join('\n') + '\n}' },
   hex: { ext: 'txt', note: 'Colors only', out: ids => ids.map(id => `${label(by(id))}: ${outRamp(by(id)).stops.map(s => s.c).join(' ')}`).join('\n') },
   blender: { ext: 'py', note: 'Adds one Color Ramp node each', out: ids => blender(ids.map(id => ({ name: label(by(id)), g: by(id) }))) },

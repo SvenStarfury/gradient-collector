@@ -244,6 +244,16 @@ body{font:400 var(--sm)/1.35 var(--font);overflow-y:hidden}
 .gf{min-height:116px}
 .gf p{margin:4px 0}
 
+/* the same bars, small, above a collection */
+.bars.sm{display:grid;grid-template-columns:minmax(0,24fr) minmax(0,1fr);gap:8px;flex:none}
+.gc .bars.sm button{height:76px;width:100%}
+.bars.sm i.none{width:8px;height:8px}
+.gc .bars.sm button:disabled{cursor:default;background:none}
+.slot.off .rp{opacity:.14}
+.slot.off>.nm,.slot.off .st button.on{color:var(--ink-2)}
+.slots.fixed .slot,.slots.fixed .grip{cursor:default}
+.slots.fixed .grip .i{opacity:.35}
+
 /* ---- small things ---- */
 .cnt{font:400 11px var(--mono);color:var(--ink-2)}
 h1.ttl{margin:0}

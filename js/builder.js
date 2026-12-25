@@ -82,7 +82,7 @@ export const redrawCurve = () => widget?.draw();
 /* ---- the screen ---- */
 export function builder() {
   const g = cur(), s = order(g), active = gradeActive(g), near = V.strip === 'near';
-  const film = near ? all().filter(x => x.id !== g.id && !isArch(x.id)).map(x => [apart(x, g), x.id]).sort((a, b) => a[0] - b[0]).slice(0, 12) : coll().ids.map(id => [0, id]);
+  const film = near ? all().filter(x => x.id !== g.id && !isArch(x.id)).map(x => [apart(x, g), x.id]).sort((a, b) => a[0] - b[0]).slice(0, 12) : S.line.map(id => [0, id]);
   const hint = !film.length ? '' : !near ? 'Click one to build on it' : film[0][0] < .07 ? 'The first one is nearly the same as this' : 'Is it different enough to keep?';
   return `<div class="bd"><div class="pane hd">
  <div class="row">${btn('Done', 'scene:catalog', { i: 'back', k: 'Q' })}<input id="nm" class="in name" value="${esc(g.name)}" placeholder="${no(g)}" aria-label="Name" maxlength="60"><span class="mut">ideas</span><span class="chips">${ideas(g, S.roll).map(x => `<button type="button" class="chip auto" data-a="name:${x}">${x}</button>`).join('')}</span>${btn('', 'roll', { i: 'dice', l: 'Three more names' })}<span class="grow"></span>${stars(g.id)}${btn(coll().ids.includes(g.id) ? 'Take out' : 'Collect', 'collect', { k: 'Space' })}${btn('Duplicate', 'dup', { i: 'copy' })}${btn('Revert', 'revert', { off: JSON.stringify(g) === S.rev, l: 'Back to how it was when you opened it' })}</div>
