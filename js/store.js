@@ -1,6 +1,7 @@
 // The library, where it is saved, and one undo history for everything in it.
 import { PRE } from './presets.js';
 import { normGrade } from './grade.js';
+import { same } from './auto.js';
 
 const KEY = 'gc-lib2';
 const LS = {
@@ -33,10 +34,10 @@ function firstStart() {
 }
 
 // What you were looking at. Saved apart from the library, and not part of undo.
-export const V = Object.assign({ theme: 'light', view: 'all', group: 'lookalike', match: .115, coll: '', lay: 'stack', mode: 'oklch', strip: 'coll', fmt: 'json', recent: ['#FF4A2E', '#2F6BFF', '#FFD23F', '#1F8A70', '#7A3CFF'], backup: 0 }, pickView(LS.get('gc-settings', {})));
-function pickView(s) { const o = {}; for (const k of ['theme', 'view', 'group', 'match', 'coll', 'lay', 'mode', 'strip', 'fmt', 'recent', 'backup']) if (s && s[k] != null) o[k] = s[k]; return o; }
+export const V = Object.assign({ theme: 'light', view: 'all', group: 'lookalike', match: .115, coll: '', lay: 'stack', mode: 'oklch', strip: 'coll', scope: 'coll', fmt: 'json', recent: ['#FF4A2E', '#2F6BFF', '#FFD23F', '#1F8A70', '#7A3CFF'], backup: 0 }, pickView(LS.get('gc-settings', {})));
+function pickView(s) { const o = {}; for (const k of ['theme', 'view', 'group', 'match', 'coll', 'lay', 'mode', 'strip', 'scope', 'fmt', 'recent', 'backup']) if (s && s[k] != null) o[k] = s[k]; return o; }
 // Where you are right now. Gone on reload.
-export const S = { scene: 'catalog', sel: '', tag: '', q: '', cmp: [], stop: 0, queue: [], at: 0, paste: '', found: [], scope: 'coll', roll: 0, menu: '', drag: null, cdrag: null, before: false, rev: '' };
+export const S = { scene: 'catalog', sel: '', tag: '', q: '', cmp: [], stop: 0, queue: [], at: 0, paste: '', found: [], scope: 'coll', roll: 0, menu: '', drag: null, cdrag: null, before: false, rev: '', gap: '', from: '' };
 let seen = ''; const saveView = () => { const s = JSON.stringify(V); if (s !== seen) { seen = s; LS.set('gc-settings', { ...LS.get('gc-settings', {}), ...V }); } };
 
 let saved = '', onFail = () => { };
@@ -69,4 +70,29 @@ const drop = id => D.colls.forEach(c => c.ids = c.ids.filter(x => x !== id));
 export function archive(ids) { ids.forEach(drop); D.arch = [...ids, ...D.arch.filter(x => !ids.includes(x))]; }
 export const unarchive = id => { D.arch = D.arch.filter(x => x !== id); };
 export function remove(id) { drop(id); unarchive(id); delete D.stars[id]; delete D.g[id]; }
-export function replaceLibrary(d) { if (!usable(d)) return false; snap(); D = tidy(d); return true; }
+// Takes what `from` has that `to` lacks: a name, tags, more stars, and its places in the collections.
+function absorb(to, from, stars, colls) {
+  const g = D.g[to]; g.name ||= from.name; g.tags = [...new Set([...g.tags, ...from.tags])]; if (stars > (D.stars[to] || 0)) D.stars[to] = stars;
+  for (const c of colls) { const i = c.ids.indexOf(from.id); if (i >= 0 && !c.ids.includes(to)) c.ids[i] = to; }
+}
+// Each set looks the same. Keeps the collected one, then the one with most stars, then the oldest.
+export function dedupe(sets) {
+  snap(); let n = 0; const rank = g => [isKept(g.id) ? 0 : 1, -(D.stars[g.id] || 0), g.old ? 0 : 1, g.n || 0];
+  for (const s of sets) { const [keep, ...rest] = [...s].sort((a, b) => { const A = rank(a), B = rank(b); return A.map((v, i) => v - B[i]).find(v => v) || 0; }); for (const g of rest) { absorb(keep.id, g, D.stars[g.id] || 0, D.colls); remove(g.id); n++; } } return n;
+}
+// Puts a backup's gradients, stars, collections and archive next to what is here. Nothing here is replaced or taken away:
+// a gradient that is already here is kept as it is, and one that was changed since the backup comes in as a second gradient.
+export function mergeLibrary(d) {
+  if (!usable(d)) return null; d = tidy(d); snap(); const to = {}, taken = new Set(all().filter(g => !g.old).map(g => g.n)); let added = 0;
+  for (const g of Object.values(d.g)) {
+    const away = d.arch.includes(g.id), here = by(g.id), t = here && same(here, g) ? here : all().find(x => same(x, g) && (away || !isArch(x.id))) || all().find(x => same(x, g));
+    if (t) { to[g.id] = t.id; if (!away && t.id !== g.id && isArch(t.id)) unarchive(t.id); absorb(t.id, g, d.stars[g.id] || 0, []); continue; }
+    const id = here ? uid() : g.id, n = g.old || (g.n && !taken.has(g.n)) ? g.n : D.next++; taken.add(n); if (!g.old) D.next = Math.max(D.next, n + 1);
+    D.g[id] = { ...g, id, n }; to[g.id] = id; if (d.stars[g.id]) D.stars[id] = d.stars[g.id]; if (away) D.arch.push(id); added++;
+  }
+  for (const c of d.colls) {
+    const ids = [...new Set(c.ids.map(id => to[id]))].filter(id => id && !isArch(id)), mine = D.colls.find(x => x.id === c.id) || D.colls.find(x => x.name.toLowerCase() === c.name.toLowerCase());
+    if (mine) mine.ids.push(...ids.filter(id => !mine.ids.includes(id))); else D.colls.push({ ...c, ids });
+  }
+  return { added, had: Object.keys(d.g).length - added };
+}

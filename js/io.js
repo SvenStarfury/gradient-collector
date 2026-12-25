@@ -1,6 +1,7 @@
 // In: CSS gradients, color codes, Coolors links, JSON and backups. Out: JSON, CSS, hex and Blender.
 import { cl, r2h } from './color.js';
 import { css, outRamp, blender } from './grade.js';
+import { once } from './auto.js';
 import { BLENDS, D, by, label } from './store.js';
 
 const px = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
@@ -21,6 +22,8 @@ const blendIn = v => (BLENDS.find(([k, t]) => k === v || t === v) || BLENDS[0])[
 function fromJSON(t) {
   let j; try { j = JSON.parse(t); } catch { return []; }
   const list = Array.isArray(j) ? j : j?.gradients || [j], o = [];
+  const flat = (Array.isArray(j) ? j.map(x => x?.hex) : Object.values(j || {})).map(v => typeof v === 'string' && /^#?[0-9a-f]{6}([0-9a-f]{2})?$/i.test(v) ? '#' + v.replace('#', '').slice(0, 6).toUpperCase() : null); // named colors, as Coolors copies them
+  if (flat.length > 1 && flat.every(Boolean)) return [make(flat.slice(0, 16), null, { from: 'JSON' })];
   for (const g of list) {
     const s = g?.stops || g?.colors; if (!Array.isArray(s)) continue;
     const c = [], p = []; for (const x of s) { const v = String(x?.color || x?.c || x), k = toHex(/^#[0-9a-f]{8}$/i.test(v) ? v.slice(0, 7) : v); if (k) { c.push(k); p.push(typeof (x?.pos ?? x?.p) === 'number' ? x.pos ?? x.p : null); } }
@@ -42,11 +45,16 @@ function fromCSS(t) {
   }
   return o;
 }
-// Finds every gradient in a piece of text. Each result says what it came `from`.
-export function parse(t) {
+// Finds every gradient in a piece of text. Each result says what it came `from`. The same gradient written twice, as with
+// -webkit- copies or one Coolors gradient in ten directions, counts once.
+export const parse = t => once(find(t));
+function find(t) {
   t = String(t || '').trim(); if (!t) return []; let o = /^[[{]/.test(t) ? fromJSON(t) : []; if (!o.length) o = fromCSS(t); if (o.length) return o;
   o = [...t.matchAll(/coolors\.co\/(?:[a-z]+\/)*([0-9a-f]{6}(?:-[0-9a-f]{6})+)/gi)].map(m => make(m[1].split('-').map(x => '#' + x.toUpperCase()), null, { from: 'a Coolors link' })); if (o.length) return o;
-  const rows = t.split('\n').map(l => [...l.matchAll(/#?\b([0-9a-f]{6}|[0-9a-f]{3})\b/gi)].filter(m => m[0][0] === '#' || m[1].length === 6).map(m => toHex('#' + m[1])));
+  const main = [...t.matchAll(/\bDEFAULT\b["']?\s*:\s*["']#?([0-9a-f]{6})/gi)].map(m => '#' + m[1].toUpperCase()); if (main.length > 1) return [make(main.slice(0, 16), null, { from: 'a Tailwind palette' })]; // its main colors, not every shade
+  // Codes may have a transparency part (#rgba, #rrggbbaa), which is dropped. Bare codes count only when nothing has a #.
+  const marked = /#[0-9a-f]{3,8}\b/i.test(t), code = marked ? /#([0-9a-f]{8}|[0-9a-f]{6}|[0-9a-f]{3,4})\b/gi : /\b([0-9a-f]{6})\b/gi;
+  const rows = t.split('\n').map(l => [...l.matchAll(code)].map(m => toHex('#' + (m[1].length < 5 ? m[1].slice(0, 3) : m[1].slice(0, 6)))));
   return (rows.some(r => r.length > 1) ? rows.filter(r => r.length > 1) : [rows.flat()]).filter(c => c.length > 1).map(c => make(c.slice(0, 16), null, { from: 'color codes' }));
 }
 

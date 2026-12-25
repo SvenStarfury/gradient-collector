@@ -6,13 +6,15 @@ A catalog and builder for color gradients. Static site, plain ES modules, no bui
 
 - **Catalog**: every gradient as a tall tile, grouped by lookalikes (the Match slider sets how close), hue, stars, tag or newest. Search by name, tag or hex. New gradients wait under New until you star, collect or archive them.
 - **Collections**: ranked lists on the right. Drag tiles in, drag rows to reorder. Rows shrink so the whole list stays in view. The order is the export order.
+- **Color gaps** (`G`): which hues, lightnesses, greys and browns a collection or the whole catalog has. Click a bar or square to see its gradients, or an empty one to start a gradient with that color.
+- **Remove duplicates**: of gradients that look exactly the same it keeps the collected one, then the most stars, then the oldest, and gives it the others' tags and stars.
 - **Cull**: one lookalike group at a time. Star the good ones, `R` archives the rest.
 - **Compare**: 2 to 4 gradients large and at the same time. Dragging them into order reorders the collection.
 - **Builder**: up to 16 stops, six blends (smooth, linear, ease, cardinal, b-spline, steps) mixed in OKLab, sRGB or linear light, an OKLCH, HSV and RGB picker, and a non-destructive grade (hue, saturation, vibrance, lightness, contrast, temperature, curves, posterize). Each effect can follow its own curve along the gradient.
-- **Add**: from scratch (`A`), by pasting anywhere (CSS gradients, color codes, Coolors links, JSON), or from pictures (exact points, or a drawn path the app picks stops from).
+- **Add**: from scratch (`A`), by pasting anywhere (CSS gradients, color codes, Coolors links and copies, JSON), or from pictures (exact points, or a drawn path the app picks stops from). The first points follow the direction the picture changes in. Pasting something you already have selects it.
 - **Export**: a collection or one gradient as JSON, CSS, hex or Blender Python.
 - **Names** are never made up for you. Unnamed gradients show their number, and the builder offers ideas from their colors.
-- **Archive** instead of delete, undo and redo for everything, and a backup file to save and load.
+- **Archive** (`X`) or delete (`Del`), undo and redo for everything, and a backup file. Loading one adds to the library and replaces nothing.
 
 The keyboard button in the top bar lists all keys. They sit under a left hand resting on `E S D F`.
 
@@ -30,6 +32,6 @@ An array in collection order. `blend` is `smooth`, `linear`, `ease`, `cardinal`,
 
 ## Files
 
-`index.html`, `styles.css` (HexLab tokens plus components), `app.js` (actions, keys, drags) and `js/`: `store.js` library, saving and undo, `views.js` catalog, cull, compare, add and export screens, `builder.js` builder screen, `image.js` picture sampling, `io.js` paste, export and backup, `ui.js` buttons, icons, gradient fills and redraw, `auto.js` measures, auto tags, lookalikes and name ideas, `color.js` color math and blends, `grade.js` grade and what leaves the app, `curve.js` curve math and editor, `presets.js` the first 73.
+`index.html`, `styles.css` (HexLab tokens plus components), `app.js` (actions, keys, drags) and `js/`: `store.js` library, saving and undo, `views.js` catalog, cull, compare, add and export screens, `builder.js` builder screen, `gaps.js` color gaps (its cut-offs are at the top of the file), `image.js` picture sampling, `io.js` paste, export and backup, `ui.js` buttons, icons, gradient fills and redraw, `auto.js` measures, auto tags, lookalikes and name ideas, `color.js` color math and blends, `grade.js` grade and what leaves the app, `curve.js` curve math and editor, `presets.js` the first 73.
 
 Vercel serves the folder as it is: no build command, output directory is the repo root. `wrangler.jsonc` does the same for Cloudflare Workers.

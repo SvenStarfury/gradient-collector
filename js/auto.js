@@ -1,6 +1,6 @@
 // Measures a gradient, and from that: auto tags, lookalike groups and name ideas.
 import { lch, h2r } from './color.js';
-import { bake } from './grade.js';
+import { bake, graded } from './grade.js';
 
 export const TAGS = ['warm', 'cool', 'warm+cool', 'mono', 'vibrant', 'pastel', 'dark'];
 const memo = new Map();
@@ -32,6 +32,22 @@ function buckets(m) {
 
 // How different two gradients look: mean distance over 24 samples, color counted over lightness.
 export const apart = (a, b) => { const A = measure(a).look, B = measure(b).look; let s = 0; for (let i = 0; i < A.length; i++) s += Math.hypot(A[i][0] - B[i][0], A[i][1] - B[i][1], A[i][2] - B[i][2]); return s / A.length; };
+
+// The same gradient to the eye: 48 samples, none more than two steps of 255 apart. However it was written or blended.
+const prints = new Map();
+function print(g) {
+  const k = key(g); let p = prints.get(k); if (p) return p; const f = graded(g); p = new Uint8Array(144);
+  for (let i = 0; i < 48; i++) f(i / 47).forEach((v, j) => p[i * 3 + j] = Math.round(Math.min(1, Math.max(0, v)) * 255));
+  if (prints.size > 3000) prints.clear(); prints.set(k, p); return p;
+}
+export function same(a, b) { const A = print(a), B = print(b); for (let i = 0; i < 144; i++) if (Math.abs(A[i] - B[i]) > 2) return false; return true; }
+export const once = list => list.reduce((o, g) => o.some(x => same(x, g)) ? o : [...o, g], []);
+// Sets of two or more that look the same. Kept until a gradient changes.
+let twin = { key: null, sets: [] };
+export function twins(list) {
+  const k = list.map(g => g.id + key(g)).join('|'); if (twin.key === k) return twin.sets; const sets = [];
+  for (const g of list) { const s = sets.find(x => same(x[0], g)); s ? s.push(g) : sets.push([g]); } twin = { key: k, sets: sets.filter(s => s.length > 1) }; return twin.sets;
+}
 
 // Lookalikes: average-linkage clustering. The merge list is kept, so moving the Match slider only replays it.
 let tree = { key: null, merges: [] };

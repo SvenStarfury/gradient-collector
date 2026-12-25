@@ -8,6 +8,8 @@ import * as im from './js/image.js';
 import { $, $$, put, say, copyText, ask, down } from './js/ui.js';
 import * as vw from './js/views.js';
 import * as bd from './js/builder.js';
+import { gaps, picked, startFor } from './js/gaps.js';
+import { same, twins } from './js/auto.js';
 
 const app = $('#app'), root = document.documentElement;
 
@@ -17,8 +19,8 @@ function settle() { // keeps the selection on something that exists
   if (S.scene === 'build' && !by(S.sel)) S.scene = 'catalog'; if (S.scene === 'full' && !by(S.sel)) S.scene = 'catalog'; const g = by(S.sel); if (g) S.stop = cl(S.stop, 0, g.stops.length - 1);
 }
 function draw() {
-  settle(); const s = S.scene; if (s !== 'build') bd.closeCurve(); root.dataset.theme = V.theme;
-  put(app, vw.topBar() + (s === 'build' ? bd.builder() : s === 'cull' ? vw.cull() : s === 'compare' ? vw.compare() : vw.catalog()) + (s === 'add' ? vw.addPanel() : s === 'export' ? vw.exportPanel() : s === 'full' ? vw.preview() : ''));
+  settle(); const s = S.scene; if (s !== 'add' && im.pic()) im.clear(); if (s !== 'build') bd.closeCurve(); root.dataset.theme = V.theme;
+  put(app, vw.topBar() + (s === 'build' ? bd.builder() : s === 'cull' ? vw.cull() : s === 'compare' ? vw.compare() : s === 'gaps' ? gaps() : vw.catalog()) + (s === 'add' ? vw.addPanel() : s === 'export' ? vw.exportPanel() : s === 'full' ? vw.preview() : ''));
   for (const i of $$('input:not([type=file]),textarea', app)) { if (i === document.activeElement && i.id !== 'out') continue; const v = i.id === 'out' ? FORMATS[V.fmt].out(vw.exportIds()) : i.id === 'pb' ? S.paste : i.getAttribute('value') || ''; if (i.value !== v) i.value = v; }
   const c = $('#pic'), m = im.pic(); if (c && c._pic !== m) { c.getContext('2d').putImageData(m, 0, 0); c._pic = m; }
   bd.redrawCurve(); if (!dr) st.save();
@@ -27,21 +29,34 @@ const show = id => requestAnimationFrame(() => $('.t.sel')?.scrollIntoView({ blo
 
 /* ---- actions, named by data-a="name:argument:argument" ---- */
 const cur = bd.cur, recent = c => { V.recent = [c, ...V.recent.filter(x => x !== c)].slice(0, 12); };
+const from = () => { if (S.scene !== 'build') S.from = S.scene === 'gaps' ? 'gaps' : ''; }; // where Done goes back to
 const opened = () => { S.rev = JSON.stringify(cur()); };
-const build = id => { S.sel = id; S.stop = 0; S.scene = 'build'; opened(); };
+const build = id => { from(); S.sel = id; S.stop = 0; S.scene = 'build'; opened(); };
 function added(ids) { S.sel = ids[0]; S.scene = 'catalog'; S.q = S.tag = ''; if (V.view === 'archive') V.view = 'all'; keep(); say(ids.length > 1 ? `Added ${ids.length} to New` : `${label(by(ids[0]))} is in New`); show(); }
+// Adds what the library doesn't have yet and jumps to the first one, new or not.
+function bring(list) {
+  const had = [], fresh = list.filter(g => { const t = all().filter(x => same(x, g)); if (t.length) had.push((t.find(x => !isArch(x.id)) || t[0]).id); return !t.length; });
+  if (fresh.length) { added(st.add(fresh)); if (had.length) say(`Added ${fresh.length} to New. You already had ${had.length}`); return; }
+  const id = had[0], away = isArch(id); S.sel = id; S.scene = 'catalog'; S.q = S.tag = ''; V.view = away ? 'archive' : 'all'; show();
+  say(had.length > 1 ? `You already have all ${had.length}` : `You already have this one${away ? ', in the archive' : ''}`);
+}
 let asked = false; const keep = () => { if (!asked) { asked = true; navigator.storage?.persist?.().catch(() => { }); } }; // asks the browser not to clear the library
 const byRank = () => { const r = id => { const i = coll().ids.indexOf(id); return i < 0 ? 1e6 : i; }; S.cmp.sort((a, b) => r(a) - r(b)); };
+const near = () => (S.scene === 'gaps' ? picked() : S.scene === 'catalog' ? vw.groups().flatMap(f => f.list) : []).map(g => g.id);
 const A = {
-  none() { }, scene(x) { if (x === 'cull') vw.makeQueue(); if (x !== 'catalog' && V.view === 'archive' && x !== 'full' && x !== 'build') V.view = 'all'; if (x === 'build') { if (!cur()) return; S.stop = 0; opened(); } if (x === 'compare') { byRank(); if (S.cmp.length && !S.cmp.includes(S.sel)) S.sel = S.cmp[0]; } S.scene = x; },
+  none() { }, scene(x) { if (x === 'catalog' && (S.scene === 'build' || S.scene === 'full') && S.from) { x = S.from; S.from = ''; } else if (x === 'build' || x === 'full') from(); if (x === 'cull') vw.makeQueue(); if (x !== 'catalog' && V.view === 'archive' && x !== 'full' && x !== 'build') V.view = 'all'; if (x === 'build') { if (!cur()) return; S.stop = 0; opened(); } if (x === 'compare') { byRank(); if (S.cmp.length && !S.cmp.includes(S.sel)) S.sel = S.cmp[0]; } S.scene = x; },
   export() { S.scope = 'coll'; S.scene = 'export'; }, theme() { V.theme = V.theme === 'dark' ? 'light' : 'dark'; }, menu(x) { S.menu = S.open === x ? '' : x; },
   undo() { bd.closeCurve(); say(st.undo() ? 'Undone' : 'Nothing to undo'); byRank(); }, redo() { bd.closeCurve(); say(st.redo() ? 'Redone' : 'Nothing to redo'); byRank(); },
   // catalog
   sel(id) { S.sel = id; }, view(x) { V.view = x; const L = vw.shown(); if (!L.some(g => g.id === S.sel)) S.sel = L[0]?.id || S.sel; }, group(x) { V.group = x; }, tag(...t) { t = t.join(':'); S.tag = S.tag === t ? '' : t; },
   star(id, k) { snap(); if (D.stars[id] === +k) delete D.stars[id]; else D.stars[id] = +k; },
   collect() { if (!cur()) return; const c = coll(), i = c.ids.indexOf(S.sel); snap(); if (i >= 0) { c.ids.splice(i, 1); say(`Taken out of ${c.name}`); } else { st.unarchive(S.sel); c.ids.push(S.sel); say(`Number ${c.ids.length} in ${c.name}`); } },
-  arch() { if (!cur()) return; const L = S.scene === 'catalog' ? vw.groups().flatMap(f => f.list.map(g => g.id)) : [], i = L.indexOf(S.sel), was = isArch(S.sel), next = L[i + 1] || L[i - 1]; snap(); if (was) st.unarchive(S.sel); else st.archive([S.sel]); say(was ? 'Back in the catalog' : 'Archived. Undo brings it back'); if (next) S.sel = next; show(); },
-  remove() { if (!cur()) return; const L = vw.groups().flatMap(f => f.list.map(g => g.id)), i = L.indexOf(S.sel), t = label(cur()); snap(); st.remove(S.sel); S.sel = L[i + 1] || L[i - 1] || ''; say(`Deleted ${t}. Undo brings it back`); },
+  arch() { if (!cur()) return; const L = near(), i = L.indexOf(S.sel), was = isArch(S.sel), next = L[i + 1] || L[i - 1]; snap(); if (was) st.unarchive(S.sel); else st.archive([S.sel]); say(was ? 'Back in the catalog' : 'Archived. Undo brings it back'); if (next) S.sel = next; show(); },
+  remove() { if (!cur()) return; const L = near(), i = L.indexOf(S.sel), t = label(cur()); snap(); st.remove(S.sel); S.sel = L[i + 1] || L[i - 1] || ''; say(`Deleted ${t}. Undo brings it back`); show(); },
+  dedupe() { const n = st.dedupe(twins(all().filter(g => !isArch(g.id)))); say(`Removed ${n} ${n > 1 ? 'duplicates' : 'duplicate'}. Undo brings ${n > 1 ? 'them' : 'it'} back`); },
+  // color gaps
+  gap(...k) { k = k.join(':'); const was = S.gap; S.gap = k; const L = picked(); if (k !== 'grey' && k !== 'brown' && L.length) { if (was === k) S.gap = ''; else if (!L.some(g => g.id === S.sel)) S.sel = L[0].id; return; }
+    S.gap = ''; const [id] = st.add([make(startFor(k))]); keep(); build(id); S.stop = 1; if (V.scope === 'coll') say(`Space puts it in ${coll().name}`); }, gapscope(x) { V.scope = x; },
   mark() { const i = S.cmp.indexOf(S.sel); if (i >= 0) S.cmp.splice(i, 1); else if (!cur() || isArch(S.sel)) return; else if (S.cmp.length > 3) say('Four is the most you can compare'); else S.cmp.push(S.sel); }, clear() { S.cmp = []; if (S.scene === 'compare') S.scene = 'catalog'; }, uncmp(id) { S.cmp = S.cmp.filter(x => x !== id); },
   // collections
   coll(id) { V.coll = id; }, async newcoll() { const n = await ask('New collection', '', 'create'); if (!n) return; snap(); const id = st.uid(); D.colls.push({ id, name: n, ids: [] }); V.coll = id; },
@@ -60,7 +75,7 @@ const A = {
   gradeon() { snap(); bd.effect('hue'); const g = cur().grade; g.on = !g.on; }, fxon(k) { snap(); const f = bd.effect(k); f.on = !f.on; cur().grade.on = true; if (k === 'curves' && f.on && !bd.curveOpen()) setTimeout(() => { bd.openCurve(k, $(`[data-a="curve:${k}"]`), draw); draw(); }); }, gradereset() { snap(); delete cur().grade; bd.closeCurve(); },
   curve(k) { bd.openCurve(k, $(`[data-a="curve:${k}"]`), draw); }, curveeven() { const k = bd.curveOpen(); snap(); bd.effect(k).along = null; bd.closeCurve(); }, curveclose() { bd.closeCurve(); },
   // add
-  pic(d) { im.go(cl(im.I.at + +d, 0, im.I.pics.length - 1)); }, imode(x) { im.I.mode = x; }, imclear() { im.I[im.I.mode] = []; }, imadd() { const g = im.sample(); if (g) added(st.add([g])); }, pasteadd() { if (!S.found.length) return; const f = S.found; S.paste = ''; S.found = []; added(st.add(f)); },
+  pic(d) { im.go(cl(im.I.at + +d, 0, im.I.pics.length - 1)); }, imode(x) { im.I.mode = x; }, imclear() { im.I[im.I.mode] = []; }, imadd() { const g = im.sample(), more = im.I.at < im.I.pics.length - 1; if (!g) return; bring([g]); if (more) { S.scene = 'add'; im.go(im.I.at + 1); } }, pasteadd() { if (!S.found.length) return; const f = S.found; S.paste = ''; S.found = []; bring(f); },
   // export and backup
   scope(x) { S.scope = x; }, fmt(x) { V.fmt = x; }, copy() { copyText(FORMATS[V.fmt].out(vw.exportIds()), 'Copied. Paste it anywhere', $('#out')); }, savefile() { download(fileName(S.scope === 'coll' ? coll().name : label(cur()), V.fmt), FORMATS[V.fmt].out(vw.exportIds())); },
   savebackup() { const d = new Date(), z = n => String(n).padStart(2, '0'); download(`gradients-${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}.json`, backupText()); V.backup = Date.now(); say('Backup saved to your downloads'); },
@@ -107,7 +122,8 @@ function onKey(k, e) {
   if (s === 'compare') { const d = side || updown, i = S.cmp.indexOf(S.sel); if (d) return () => { if (e.shiftKey) moveCmp(i, i + d); else S.sel = S.cmp[cl(i + d, 0, S.cmp.length - 1)] || S.sel; draw(); }; if (k === 'w' && cur()) return () => act('scene', 'build'); if (k === 'c') return () => act('mark'); return; }
   if (side || updown) return () => { walk(way); draw(); show(); };
   if (k === 'r') return S.cmp.length > 1 && (() => act('scene', 'compare'));
-  const f = { x: ['arch'], c: ['mark'], w: ['scene', 'build'], t: ['scene', 'cull'] }[k]; return f && (() => act(...f));
+  if (s === 'gaps' && !$('.t.sel')) return k === 'g' && (() => act('scene', 'catalog')); // nothing picked here
+  const f = { x: ['arch'], delete: ['remove'], c: ['mark'], w: ['scene', 'build'], t: ['scene', 'cull'], g: ['scene', s === 'gaps' ? 'catalog' : 'gaps'] }[k]; return f && (() => act(...f));
 }
 document.addEventListener('keydown', e => {
   const k = e.key.toLowerCase(), t = e.target; if (t.closest?.('.ask')) return;
@@ -135,16 +151,16 @@ document.addEventListener('input', e => { const t = e.target; if (t.id === 'q') 
 async function take(files) {
   const pics = files.filter(f => /^image\//.test(f.type)), rest = files.filter(f => !pics.includes(f)); S.menu = '';
   if (pics.length) { if (await im.open(pics)) { S.scene = 'add'; bd.closeCurve(); } else say('That picture would not open'); }
-  for (const f of rest) { const t = await f.text(), lib = backupIn(t); if (lib) { if (st.replaceLibrary(lib)) { S.scene = 'catalog'; S.sel = ''; say('Backup loaded. Undo brings the old one back'); } else say('That backup is not complete, so nothing changed'); } else { const g = parse(t); g.length ? added(st.add(g)) : say('No gradients found in that file'); } }
+  for (const f of rest) { const t = await f.text(), lib = backupIn(t); if (lib) { const r = st.mergeLibrary(lib); if (r) { S.scene = 'catalog'; S.sel = ''; S.q = S.tag = ''; keep(); say(r.added ? `Added ${r.added} from the backup${r.had ? `. ${r.had} were already here` : ''}` : 'Everything in that backup is already here'); } else say('That backup is not complete, so nothing changed'); } else { const g = parse(t); g.length ? bring(g) : say('No gradients found in that file'); } }
   draw();
 }
 document.addEventListener('change', e => { const t = e.target; if (t.type === 'file' && t.files.length) { take([...t.files]); t.value = ''; } });
 document.addEventListener('paste', e => {
   const d = e.clipboardData, files = [...d.files]; if (e.target.closest?.('.ask')) return; if (files.length) { e.preventDefault(); take(files); return; } if (typing(e.target)) return;
-  e.preventDefault(); const g = parse(d.getData('text')); g.length ? added(st.add(g)) : say('No gradient in what you pasted'); draw();
+  e.preventDefault(); const g = parse(d.getData('text')); g.length ? bring(g) : say('No gradient in what you pasted'); draw();
 });
 document.addEventListener('dragover', e => e.preventDefault());
-document.addEventListener('drop', e => { e.preventDefault(); const f = [...e.dataTransfer.files]; if (f.length) take(f); else { const g = parse(e.dataTransfer.getData('text')); if (g.length) { added(st.add(g)); draw(); } } });
+document.addEventListener('drop', e => { e.preventDefault(); const f = [...e.dataTransfer.files]; if (f.length) take(f); else { const g = parse(e.dataTransfer.getData('text')); if (g.length) { bring(g); draw(); } } });
 
 /* ---- drags, named by data-d="kind:argument" ---- */
 const drag = { done: false }, ghost = $('#ghost'); let dr = null, frame = 0;
