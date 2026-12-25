@@ -41,7 +41,7 @@ export function gaps() {
   const list = scope(), n = {}; for (const g of list) for (const k of holds(g)) n[k] = (n[k] || 0) + 1;
   const c = k => n[k] || 0, H = HUES, top = Math.max(1, c('grey'), c('brown'), ...H.map(i => c(`h:${i}`)));
   const tip = (k, start) => { const v = c(k), t = title(k); return `aria-label="${t}, ${v}" title="${t}: ${v ? v + (v > 1 ? ' gradients' : ' gradient') : 'none'}. Click to ${start || !v ? 'start one' : 'see ' + (v > 1 ? 'them' : 'it')}"`; };
-  const bar = (k, color, start) => `<button type="button" class="gb${S.gap === k ? ' on' : ''}" data-a="gap:${k}" ${tip(k, start)}><b>${c(k)}</b><i class="${c(k) ? '' : 'none'}" style="${c(k) ? `height:${(c(k) / top * 100).toFixed(1)}%;background:${color}` : ''}"></i></button>`;
+  const bar = (k, color, start) => `<button type="button" class="gb${S.gap === k ? ' on' : ''}" data-a="gap:${k}" ${tip(k, start)}><b>${c(k)}</b><i class="${c(k) ? '' : 'none'}" style="${c(k) ? `height:calc((100% - 20px)*${(c(k) / top).toFixed(3)});background:${color}` : ''}"></i></button>`;
   const cell = (k, color) => { const v = c(k); return `<button type="button" class="gs${S.gap === k ? ' on' : ''}" data-a="gap:${k}" ${tip(k)}><i class="${v ? '' : 'none'}" style="${v ? `width:${(9 + 15 * Math.sqrt(Math.min(v, 12) / 12)).toFixed(1)}px;background:${color}` : ''}"></i></button>`; };
   const names = `<span class="gn">${NAMES.map(([i, t]) => `<span style="left:${(i + .5) / 24 * 100}%">${t}</span>`).join('')}</span>`;
   const by10 = NAMES.map(([, t]) => [t, H.filter(i => hueName(i) === t).reduce((s, i) => s + c(`h:${i}`), 0)]), out = by10.filter(x => !x[1]).map(x => x[0]), extra = ['grey', 'brown'].filter(k => !c(k));
@@ -56,5 +56,5 @@ export function gaps() {
  <div class="gp gl"><span></span><span class="g3"><span>warm</span><span></span><span>cool</span></span>${names}</div></div>
  <div class="sech"><span class="ttl">${S.gap ? title(S.gap) : 'gradients'}</span><span class="cnt">${S.gap ? P.length : ''}</span></div>
  <div class="fams scr gf">${P.length ? `<div class="ts wrapt">${P.map(tile).join('')}</div>` : `<p class="mut">${S.gap ? 'None here. Click it again to start one.' : 'Click a bar or a square to see its gradients here.'}</p>`}</div>
- <div class="foot"><span class="mut">Double click a gradient to build on it, or drag it into the collection</span><span class="grow"></span>${btn(sel && coll().ids.includes(S.sel) ? 'Take out' : 'Collect', 'collect', { k: 'Space', off: !sel })}${btn('Build', 'scene:build', { k: 'W', c: 'pri', off: !sel })}</div></section>`);
+ <div class="foot"><span class="mut">Double click a gradient to build on it, or drag it into the collection</span><span class="grow"></span>${btn(sel && coll().ids.includes(S.sel) ? 'Take out' : 'Collect', 'collect', { k: 'Space', off: !sel })}${btn('Build', 'scene:build', { k: 'W', c: 'pri', off: !sel && !coll().ids.includes(S.sel) })}</div></section>`);
 }

@@ -2,7 +2,7 @@
 import * as st from './js/store.js';
 import { D, S, V, by, all, coll, isArch, isNew, no, label, snap, unsnap } from './js/store.js';
 import { cl, r2h, unlch, okHex } from './js/color.js';
-import { FXK } from './js/grade.js';
+import { FXK, gradeActive, applied } from './js/grade.js';
 import { parse, make, toHex, FORMATS, fileName, backupText, backupIn, download } from './js/io.js';
 import * as im from './js/image.js';
 import { $, $$, put, say, copyText, ask, down } from './js/ui.js';
@@ -10,7 +10,7 @@ import * as vw from './js/views.js';
 import * as bd from './js/builder.js';
 import { gaps, picked, startFor } from './js/gaps.js';
 import { same, twins, once } from './js/auto.js';
-import { byHue, lined } from './js/hue.js';
+import { byHue, lined, part, fillFor, hueName } from './js/hue.js';
 
 const app = $('#app'), root = document.documentElement;
 
@@ -44,6 +44,8 @@ function bring(list) {
   const id = had[0], away = isArch(id); S.sel = id; S.scene = 'catalog'; S.q = S.tag = ''; V.view = away ? 'archive' : 'all'; show();
   say(had.length > 1 ? `You already have all ${had.length}` : `You already have this one${away ? ', in the archive' : ''}`);
 }
+// An empty bar was clicked: a basic gradient of that color joins the collection, last in your order. Uses the one the library has, if any.
+function fill(i) { const g = make(fillFor(i)), c = coll(); snap(); const id = have(g) || st.add([g])[0]; st.unarchive(id); c.ids.push(id); keep(); S.sel = id; S.bar = -1; show(); requestAnimationFrame(() => $('.slot.sel')?.scrollIntoView({ block: 'nearest' })); say(`${label(by(id))} fills ${i > 23 ? 'all grey' : hueName(i)}. W opens it in Build`); }
 let asked = false; const keep = () => { if (!asked) { asked = true; navigator.storage?.persist?.().catch(() => { }); } }; // asks the browser not to clear the library
 const byRank = () => { const L = lined(), r = id => { const i = L.indexOf(id); return i < 0 ? 1e6 : i; }; S.cmp.sort((a, b) => r(a) - r(b)); };
 const near = () => (S.scene === 'gaps' ? picked() : S.scene === 'catalog' ? vw.groups().flatMap(f => f.list) : []).map(g => g.id);
@@ -63,7 +65,7 @@ const A = {
     S.gap = ''; const [id] = st.add([make(startFor(k))]); keep(); build(id); S.stop = 1; if (V.scope === 'coll') say(`Space puts it in ${coll().name}`); }, gapscope(x) { V.scope = x; },
   mark() { const i = S.cmp.indexOf(S.sel); if (i >= 0) S.cmp.splice(i, 1); else if (!cur() || isArch(S.sel)) return; else if (S.cmp.length > 3) say('Four is the most you can compare'); else S.cmp.push(S.sel); }, clear() { S.cmp = []; if (S.scene === 'compare') S.scene = 'catalog'; }, uncmp(id) { S.cmp = S.cmp.filter(x => x !== id); },
   // collections
-  sort(x) { V.order = x; }, bar(i) { S.bar = S.bar === +i ? -1 : +i; if (S.bar >= 0) requestAnimationFrame(() => $('.slot:not(.off)')?.scrollIntoView({ block: 'nearest' })); },
+  sort(x) { V.order = x; }, bar(i) { if (!coll().ids.some(id => part(by(id)) === +i)) { fill(+i); return; } S.bar = S.bar === +i ? -1 : +i; if (S.bar >= 0) requestAnimationFrame(() => $('.slot:not(.off)')?.scrollIntoView({ block: 'nearest' })); },
   coll(id) { V.coll = id; S.bar = -1; }, async newcoll() { const n = await ask('New collection', '', 'create'); if (!n) return; snap(); const id = st.uid(); D.colls.push({ id, name: n, ids: [] }); V.coll = id; },
   async renamecoll() { const c = coll(), n = await ask('Rename collection', c.name, 'rename'); if (n) { snap(); coll().name = n; } }, delcoll() { if (D.colls.length < 2) return; const c = coll(); snap(); D.colls.splice(D.colls.indexOf(c), 1); V.coll = D.colls[0].id; say(`Deleted ${c.name}. Its gradients are still in the catalog`); },
   // cull and compare
@@ -78,6 +80,10 @@ const A = {
   dup() { const [id] = st.add([{ ...structuredClone(cur()), name: '' }]), from = label(cur()); build(id); say(`${no(by(id))} is a copy. ${from} stays as it was`); }, revert() { snap(); D.g[S.sel] = JSON.parse(S.rev); S.stop = 0; },
   was() { const c = bd.wasColor(); snap(); cur().stops[S.stop].c = c; }, use(c) { snap(); cur().stops[S.stop].c = '#' + c; }, dice() { snap(); const c = r2h(unlch([.3 + Math.random() * .6, .05 + Math.random() * .15, Math.random() * 360])); cur().stops[S.stop].c = c; recent(c); }, copyhex() { const c = cur().stops[S.stop].c; copyText(c, `Copied ${c}`); },
   gradeon() { snap(); bd.effect('hue'); const g = cur().grade; g.on = !g.on; }, fxon(k) { snap(); const f = bd.effect(k); f.on = !f.on; cur().grade.on = true; if (k === 'curves' && f.on && !bd.curveOpen()) setTimeout(() => { bd.openCurve(k, $(`[data-a="curve:${k}"]`), draw); draw(); }); }, gradereset() { snap(); delete cur().grade; bd.closeCurve(); },
+  gradeapply() {
+    const g = cur(); if (!gradeActive(g)) return; bd.closeCurve(); snap(); const at = g.stops[S.stop].p, was = g.stops.length, o = applied(g, bd.MAX); g.stops = o.stops; g.interp = o.interp; g.space = o.space; delete g.grade;
+    S.stop = o.stops.reduce((b, s, i) => Math.abs(s.p - at) < Math.abs(o.stops[b].p - at) ? i : b, 0); const more = o.stops.length - was; say(`Applied${more > 0 ? `, with ${more} more ${more > 1 ? 'stops' : 'stop'} to keep the look` : ''}${o.close ? '' : `. ${bd.MAX} stops can't match it exactly`}`);
+  },
   curve(k) { bd.openCurve(k, $(`[data-a="curve:${k}"]`), draw); }, curveeven() { const k = bd.curveOpen(); snap(); bd.effect(k).along = null; bd.closeCurve(); }, curveclose() { bd.closeCurve(); },
   // add
   pic(d) { im.go(cl(im.I.at + +d, 0, im.I.pics.length - 1)); }, imode(x) { im.I.mode = x; }, imclear() { im.I[im.I.mode] = []; }, imadd() { const g = im.sample(), more = im.I.at < im.I.pics.length - 1; if (!g) return; bring([g]); if (more) { S.scene = 'add'; im.go(im.I.at + 1); } }, pasteadd() { if (!S.found.length) return; const f = S.found; S.paste = ''; S.found = []; bring(f); },
@@ -133,7 +139,7 @@ function onKey(k, e) {
   if (s === 'compare') { const d = side || updown, i = S.cmp.indexOf(S.sel); if (d) return () => { if (e.shiftKey) moveCmp(i, i + d); else S.sel = S.cmp[cl(i + d, 0, S.cmp.length - 1)] || S.sel; draw(); }; if (k === 'w' && cur()) return () => act('scene', 'build'); if (k === 'c') return () => act('mark'); return; }
   if (side || updown) return () => { walk(way); draw(); show(); };
   if (k === 'r') return S.cmp.length > 1 && (() => act('scene', 'compare'));
-  if (s === 'gaps' && !$('.t.sel')) return k === 'g' && (() => act('scene', 'catalog')); // nothing picked here
+  if (s === 'gaps' && !$('.t.sel') && !(k === 'w' && $('.slot.sel'))) return k === 'g' && (() => act('scene', 'catalog')); // nothing picked here
   const f = { x: ['arch'], delete: ['remove'], c: ['mark'], w: ['scene', 'build'], t: ['scene', 'cull'], g: ['scene', s === 'gaps' ? 'catalog' : 'gaps'] }[k]; return f && (() => act(...f));
 }
 document.addEventListener('keydown', e => {

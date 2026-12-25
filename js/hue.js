@@ -1,7 +1,7 @@
 // Hue: the names and colors of the 24 parts of the circle, a gradient's strongest color, and the order a collection shows in.
 import { V, by, coll } from './store.js';
 import { graded } from './grade.js';
-import { lch, r2h, unlch } from './color.js';
+import { lch, r2h, unlch, inGamut, lchToLab } from './color.js';
 import { key } from './auto.js';
 
 export const GREY = .04;       // OKLCH chroma under this counts as grey
@@ -20,6 +20,17 @@ export function strongest(g) {
 }
 // Which bar a gradient is in: 0 to 23 round the circle, 24 for all grey.
 export const part = g => { const h = strongest(g); return h < 0 ? 24 : Math.floor(h / 15) % 24; };
+
+// The colors of a basic gradient for an empty bar: the hue at its most vivid in the core, its neighbors to either side, dark to light.
+// Turned a little when the neighbors would pull the strongest color into the next bar.
+function around(h) {
+  let L = 0, C = 0; for (let l = .45; l < .93; l += .01) { let c = .36; while (c > 0 && !inGamut(lchToLab([l, c, h]))) c -= .004; if (c > C) { L = l; C = c; } }
+  return [[.2, .09, -35], [L * .7, C * .85, -15], [L, C * .95, 0], [L + (1 - L) * .45, C * .55, 20], [.95, .05, 40]].map(([l, c, d]) => r2h(unlch([l, c, (h + d + 360) % 360])));
+}
+export function fillFor(i) {
+  if (i > 23) return ['#17181A', '#8B8B8B', '#F1EFEA']; const mid = i * 15 + 7.5, turns = Array.from({ length: 31 }, (_, k) => (k % 2 ? -1 : 1) * Math.ceil(k / 2));
+  for (const d of turns) { const c = around((mid + d + 360) % 360); if (part({ interp: 'smooth', space: 'oklab', stops: c.map((x, k) => ({ p: k / 4, c: x })) }) === i) return c; } return around(mid);
+}
 
 // The collection as it shows and exports. By hue is only a view: `ids` keeps your own order and is never sorted.
 export const byHue = () => V.order === 'hue';

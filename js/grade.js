@@ -1,5 +1,5 @@
 // Non-destructive grade stack: effects run on top of the picked ramp, each optionally scaled by a curve along the gradient.
-import { cl, h2r, r2h, lin, lch, unlab, fitGamut, lchToLab, sampler, sorted, pct } from './color.js';
+import { cl, h2r, r2h, lin, lab, lch, unlab, fitGamut, lchToLab, sampler, sorted, pct } from './color.js';
 import { evaluator, mk } from './curve.js';
 
 export const FX = [
@@ -57,6 +57,28 @@ export function outRamp(g) {
   if (n) return { interp: 'constant', space: g.space, stops: Array.from({ length: n }, (_, i) => ({ p: i / n, c: r2h(f((i + .5) / n)) })) };
   if (g.grade.fx.some(x => live(x) && x.along)) return { interp: 'smooth', space: 'oklab', stops: bake(g, 16) };
   const one = gradeColor(g); return { ...own, stops: own.stops.map(s => ({ p: s.p, c: r2h(one(h2r(s.c), s.p)) })) };
+}
+// Apply: the same look as plain stops with no grade, {interp, space, stops, close}. Your own stops stay where they are and extra ones
+// go in only while the eye could still tell the two apart. `close` is false when `max` stops were not enough for that.
+const LOOK = Array.from({ length: 241 }, (_, i) => i / 240);
+const seen = (a, b) => Math.min(Math.hypot(...lab(a).map((v, k) => v - lab(b)[k])) / .012, Math.max(...a.map((v, k) => Math.abs(v - b[k]))) * 255 / 3); // over 1 shows: an OKLab step, or 3 of 255 in the darks
+function fit(want, interp, space, own, max) {
+  const worst = S => { const f = sampler({ interp, space, stops: S }); let e = 0, at = 0; LOOK.forEach((t, i) => { const d = seen(f(t).map(v => cl(v)), want[i]); if (d > e) { e = d; at = i; } }); return [e, at]; };
+  let S = sorted(own), [e, at] = worst(S), best = { S, e };
+  while (e > 1 && S.length < max && !S.some(s => s.x && s.p === LOOK[at])) { S = sorted([...S, { p: LOOK[at], c: r2h(want[at]), x: true }]); [e, at] = worst(S); if (e < best.e) best = { S, e }; }
+  if (best.e <= 1) for (const s of best.S.filter(q => q.x)) { const S = best.S.filter(q => q !== s), [e] = worst(S); if (e <= 1) best = { S, e }; }
+  return { interp, space, e: best.e, stops: best.S.map(s => ({ p: +s.p.toFixed(4), c: s.c })) };
+}
+export function applied(g, max) {
+  const n = steps(g), own = sorted(g.stops); max = Math.max(max, own.length);
+  if (n) { const o = outRamp(g), S = o.stops.filter((s, i) => !i || s.c !== o.stops[i - 1].c); if (S.length < 2) S.push({ ...S[0], p: 1 }); return { interp: o.interp, space: o.space, stops: S, close: true }; }
+  const f = graded(g), one = gradeColor(g), hex = (c, p) => r2h(one(h2r(c), p)), want = LOOK.map(t => f(t).map(v => cl(v)));
+  const tries = [fit(want, g.interp, g.space, own.map(s => ({ p: s.p, c: hex(s.c, s.p) })), max)];
+  if (tries[0].e > 1 || tries[0].stops.length > own.length) { // your blend needs help: see if another one gets there with fewer
+    const at = g.interp === 'constant' ? own.flatMap((s, i) => [{ p: s.p, c: hex(s.c, s.p) }, ...(own[i + 1] ? [{ p: own[i + 1].p, c: hex(s.c, own[i + 1].p) }] : s.p < 1 ? [{ p: 1, c: hex(s.c, 1) }] : [])]) : own.map(s => ({ p: s.p, c: r2h(f(s.p)) }));
+    if (at.length <= max) for (const b of g.interp === 'constant' ? ['linear'] : ['smooth', 'linear']) tries.push(fit(want, b, 'oklab', at, max));
+  }
+  const { interp, space, stops, e } = tries.sort((a, b) => (a.e > 1) - (b.e > 1) || (a.e > 1 ? a.e - b.e : a.stops.length - b.stops.length))[0]; return { interp, space, stops, close: e <= 1 };
 }
 export function css(g, dir = '90deg') {
   const o = outRamp(g), S = o.stops, n = S.length;
