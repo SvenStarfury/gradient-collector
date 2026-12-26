@@ -18,10 +18,10 @@ export function clean(g) {
   if (g.old) o.old = true; if (g.grade) o.grade = normGrade(g.grade); return o;
 }
 
-// The library: gradients by id, stars, collections in your order, the archive, and the next number.
+// The library: gradients by id, stars, collections in your order (each with its last shuffle as `mix`, once it has one), the archive, and the next number.
 export let D;
 const usable = d => d && d.g && Array.isArray(d.colls) && d.colls.length && Array.isArray(d.arch);
-const tidy = d => { for (const k in d.g) if (!/^[\w-]+$/.test(k) || !Array.isArray(d.g[k]?.stops) || d.g[k].stops.length < 2) delete d.g[k]; else d.g[k] = clean({ ...d.g[k], id: k }); const ok = id => !!d.g[id]; d.arch = d.arch.filter(ok); d.colls = d.colls.map(c => ({ id: /^[\w-]+$/.test(c.id) ? c.id : uid(), name: String(c.name || 'collection').slice(0, 40), ids: (c.ids || []).filter(ok) })); d.stars ||= {}; d.next ||= 1; d.v = 2; return d; };
+const tidy = d => { for (const k in d.g) if (!/^[\w-]+$/.test(k) || !Array.isArray(d.g[k]?.stops) || d.g[k].stops.length < 2) delete d.g[k]; else d.g[k] = clean({ ...d.g[k], id: k }); const ok = id => !!d.g[id]; d.arch = d.arch.filter(ok); d.colls = d.colls.map(c => ({ id: /^[\w-]+$/.test(c.id) ? c.id : uid(), name: String(c.name || 'collection').slice(0, 40), ids: (c.ids || []).filter(ok), ...(Array.isArray(c.mix) ? { mix: c.mix.filter(ok) } : {}) })); d.stars ||= {}; d.next ||= 1; d.v = 2; return d; };
 
 // First start of this version: an empty catalog. Everything from before goes into the archive, with its stars.
 // The old saved data stays where it is in the browser, untouched.
@@ -55,7 +55,7 @@ export const canUndo = () => hist.length > 0, canRedo = () => redone.length > 0;
 export function snap() { const s = JSON.stringify(D); if (s === hist.at(-1)) return; hist.push(s); size += s.length; redone.length = 0; while (hist.length > 1 && (hist.length > 150 || size > 3e7)) size -= hist.shift().length; }
 // Drops the last snap when nothing came of it (a click that moved nothing).
 export function unsnap() { if (hist.length && hist.at(-1) === JSON.stringify(D)) size -= hist.pop().length; }
-const swap = (from, to) => { const now = JSON.stringify(D); while (from.length && from.at(-1) === now) from.pop(); if (!from.length) return false; to.push(now); D = JSON.parse(from.pop()); size = hist.reduce((a, s) => a + s.length, 0); return true; };
+const swap = (from, to) => { const now = JSON.stringify(D); while (from.length && from.at(-1) === now) from.pop(); if (!from.length) return false; to.push(now); const was = D; D = JSON.parse(from.pop()); for (const c of D.colls) { const o = was.colls.find(x => x.id === c.id); if (o?.mix) c.mix ||= o.mix; } size = hist.reduce((a, s) => a + s.length, 0); return true; };
 export const undo = () => swap(hist, redone), redo = () => swap(redone, hist);
 
 /* ---- small questions about the library ---- */
@@ -73,7 +73,7 @@ export function remove(id) { drop(id); unarchive(id); delete D.stars[id]; delete
 // Takes what `from` has that `to` lacks: a name, tags, more stars, and its places in the collections.
 function absorb(to, from, stars, colls) {
   const g = D.g[to]; g.name ||= from.name; g.tags = [...new Set([...g.tags, ...from.tags])]; if (stars > (D.stars[to] || 0)) D.stars[to] = stars;
-  for (const c of colls) { const i = c.ids.indexOf(from.id); if (i >= 0 && !c.ids.includes(to)) c.ids[i] = to; }
+  for (const c of colls) for (const L of [c.ids, c.mix || []]) { const i = L.indexOf(from.id); if (i >= 0 && !L.includes(to)) L[i] = to; }
 }
 // Each set looks the same. Keeps the collected one, then the one with most stars, then the oldest.
 export function dedupe(sets) {
@@ -91,8 +91,8 @@ export function mergeLibrary(d) {
     D.g[id] = { ...g, id, n }; to[g.id] = id; if (d.stars[g.id]) D.stars[id] = d.stars[g.id]; if (away) D.arch.push(id); added++;
   }
   for (const c of d.colls) {
-    const ids = [...new Set(c.ids.map(id => to[id]))].filter(id => id && !isArch(id)), mine = D.colls.find(x => x.id === c.id) || D.colls.find(x => x.name.toLowerCase() === c.name.toLowerCase());
-    if (mine) mine.ids.push(...ids.filter(id => !mine.ids.includes(id))); else D.colls.push({ ...c, ids });
+    const here = L => [...new Set(L.map(id => to[id]))].filter(id => id && !isArch(id)), ids = here(c.ids), mix = c.mix && { mix: here(c.mix) }, mine = D.colls.find(x => x.id === c.id) || D.colls.find(x => x.name.toLowerCase() === c.name.toLowerCase());
+    if (mine) { mine.ids.push(...ids.filter(id => !mine.ids.includes(id))); if (!mine.mix) Object.assign(mine, mix); } else D.colls.push({ ...c, ids, ...mix });
   }
   return { added, had: Object.keys(d.g).length - added };
 }

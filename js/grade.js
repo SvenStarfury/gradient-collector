@@ -49,15 +49,6 @@ export function graded(g) {
 }
 export const bake = (g, n) => { const f = graded(g); return Array.from({ length: n }, (_, i) => ({ p: i / (n - 1), c: r2h(f(i / (n - 1))) })); };
 
-// What leaves the app: {interp, space, stops}. Your own stops when nothing or an even grade is on, sampled ones when the grade varies along the ramp.
-export function outRamp(g) {
-  const own = { interp: g.interp, space: g.space, stops: sorted(g.stops).map(s => ({ p: s.p, c: s.c })) };
-  if (!gradeActive(g)) return own;
-  const f = graded(g), n = steps(g);
-  if (n) return { interp: 'constant', space: g.space, stops: Array.from({ length: n }, (_, i) => ({ p: i / n, c: r2h(f((i + .5) / n)) })) };
-  if (g.grade.fx.some(x => live(x) && x.along)) return { interp: 'smooth', space: 'oklab', stops: bake(g, 16) };
-  const one = gradeColor(g); return { ...own, stops: own.stops.map(s => ({ p: s.p, c: r2h(one(h2r(s.c), s.p)) })) };
-}
 // Apply: the same look as plain stops with no grade, {interp, space, stops, close}. Your own stops stay where they are and extra ones
 // go in only while the eye could still tell the two apart. `close` is false when `max` stops were not enough for that.
 const LOOK = Array.from({ length: 241 }, (_, i) => i / 240);
@@ -69,28 +60,38 @@ function fit(want, interp, space, own, max) {
   if (best.e <= 1) for (const s of best.S.filter(q => q.x)) { const S = best.S.filter(q => q !== s), [e] = worst(S); if (e <= 1) best = { S, e }; }
   return { interp, space, e: best.e, stops: best.S.map(s => ({ p: +s.p.toFixed(4), c: s.c })) };
 }
+const look = g => { const f = graded(g); return LOOK.map(t => f(t).map(v => cl(v))); };
+// Your own stops as they look graded. Steps get two at each edge, so another blend can draw them.
+function shown(g) {
+  const own = sorted(g.stops), f = graded(g), one = gradeColor(g), hex = (c, p) => r2h(one(h2r(c), p)); if (g.interp !== 'constant') return own.map(s => ({ p: s.p, c: r2h(f(s.p)) }));
+  return own.flatMap((s, i) => [{ p: s.p, c: hex(s.c, s.p) }, ...(own[i + 1] ? [{ p: own[i + 1].p, c: hex(s.c, own[i + 1].p) }] : s.p < 1 ? [{ p: 1, c: hex(s.c, 1) }] : [])]);
+}
 export function applied(g, max) {
   const n = steps(g), own = sorted(g.stops); max = Math.max(max, own.length);
-  if (n) { const o = outRamp(g), S = o.stops.filter((s, i) => !i || s.c !== o.stops[i - 1].c); if (S.length < 2) S.push({ ...S[0], p: 1 }); return { interp: o.interp, space: o.space, stops: S, close: true }; }
-  const f = graded(g), one = gradeColor(g), hex = (c, p) => r2h(one(h2r(c), p)), want = LOOK.map(t => f(t).map(v => cl(v)));
-  const tries = [fit(want, g.interp, g.space, own.map(s => ({ p: s.p, c: hex(s.c, s.p) })), max)];
+  if (n) { const f = graded(g), S = Array.from({ length: n }, (_, i) => ({ p: i / n, c: r2h(f((i + .5) / n)) })).filter((s, i, a) => !i || s.c !== a[i - 1].c); if (S.length < 2) S.push({ ...S[0], p: 1 }); return { interp: 'constant', space: g.space, stops: S, close: true }; }
+  const one = gradeColor(g), want = look(g), tries = [fit(want, g.interp, g.space, own.map(s => ({ p: s.p, c: r2h(one(h2r(s.c), s.p)) })), max)];
   if (tries[0].e > 1 || tries[0].stops.length > own.length) { // your blend needs help: see if another one gets there with fewer
-    const at = g.interp === 'constant' ? own.flatMap((s, i) => [{ p: s.p, c: hex(s.c, s.p) }, ...(own[i + 1] ? [{ p: own[i + 1].p, c: hex(s.c, own[i + 1].p) }] : s.p < 1 ? [{ p: 1, c: hex(s.c, 1) }] : [])]) : own.map(s => ({ p: s.p, c: r2h(f(s.p)) }));
-    if (at.length <= max) for (const b of g.interp === 'constant' ? ['linear'] : ['smooth', 'linear']) tries.push(fit(want, b, 'oklab', at, max));
+    const at = shown(g); if (at.length <= max) for (const b of g.interp === 'constant' ? ['linear'] : ['smooth', 'linear']) tries.push(fit(want, b, 'oklab', at, max));
   }
   const { interp, space, stops, e } = tries.sort((a, b) => (a.e > 1) - (b.e > 1) || (a.e > 1 ? a.e - b.e : a.stops.length - b.stops.length))[0]; return { interp, space, stops, close: e <= 1 };
 }
+
+// What leaves the app: {interp, space, stops}. Your own stops, or with a grade on what Apply would make of them. The gradient itself
+// stays as it is. CSS and Blender draw straight lines between stops, so a grade is fitted to those lines. Cached by content.
+const out = new Map(), once = (k, g, make) => { k += JSON.stringify([g.interp, g.space, g.stops, g.grade]); let o = out.get(k); if (!o) { if (out.size > 3000) out.clear(); out.set(k, o = make()); } return o; };
+export const outRamp = g => gradeActive(g) ? once('ramp', g, () => applied(g, 16)) : { interp: g.interp, space: g.space, stops: sorted(g.stops).map(s => ({ p: s.p, c: s.c })) };
+const lines = (g, space, max) => once(space + max, g, () => fit(look(g), 'linear', space, shown(g), max).stops);
 export function css(g, dir = '90deg') {
   const o = outRamp(g), S = o.stops, n = S.length;
   if (o.interp === 'constant') return `linear-gradient(${dir}, ${S.map((s, i) => `${s.c} ${pct(i ? s.p : 0)} ${pct(i < n - 1 ? S[i + 1].p : 1)}`).join(', ')})`;
   if (o.interp === 'linear' && !gradeActive(g)) { const sp = o.space === 'oklab' ? ' in oklab' : o.space === 'linear' ? ' in srgb-linear' : ''; return `linear-gradient(${dir}${sp}, ${S.map(s => `${s.c} ${pct(s.p)}`).join(', ')})`; }
-  return `linear-gradient(${dir}, ${bake(g, 24).map(s => `${s.c} ${pct(s.p)}`).join(', ')})`;
+  return `linear-gradient(${dir}, ${(gradeActive(g) ? lines(g, 'srgb', 40) : bake(g, 24)).map(s => `${s.c} ${pct(s.p)}`).join(', ')})`;
 }
-// Blender: one Color Ramp node per gradient. Exact where Blender has the same blend, sampled at 24 points otherwise.
+// Blender: one Color Ramp node per gradient. Exact where Blender has the same blend, straight lines otherwise. It takes at most 32 stops.
 const BLEND = { linear: 'LINEAR', ease: 'EASE', constant: 'CONSTANT', bspline: 'B_SPLINE', cardinal: 'CARDINAL' };
 export function blender(list) {
   const row = ({ name, g }) => {
-    const o = outRamp(g), exact = o.interp === 'constant' || (!gradeActive(g) && o.space === 'linear' && BLEND[o.interp]), S = exact ? o.stops : bake(g, 24);
+    const o = outRamp(g), exact = o.interp === 'constant' || (!gradeActive(g) && o.space === 'linear' && BLEND[o.interp]), S = exact ? o.stops : gradeActive(g) ? lines(g, 'linear', 32) : bake(g, 24);
     return `    (${JSON.stringify(name)}, "${exact ? BLEND[o.interp] : 'LINEAR'}", [${S.map(s => `(${s.p.toFixed(4)}, (${h2r(s.c).map(v => lin(v).toFixed(5)).join(', ')}, 1.0))`).join(', ')}]),`;
   };
   return `import bpy

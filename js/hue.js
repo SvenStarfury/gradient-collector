@@ -2,7 +2,7 @@
 import { V, by, coll } from './store.js';
 import { graded } from './grade.js';
 import { lch, r2h, unlch, inGamut, lchToLab } from './color.js';
-import { key } from './auto.js';
+import { key, apart } from './auto.js';
 
 export const GREY = .04;       // OKLCH chroma under this counts as grey
 export const ALL_GREY = .05;   // all grey: nothing in it goes over this chroma (a barely tinted stop is fine)
@@ -32,9 +32,28 @@ export function fillFor(i) {
   for (const d of turns) { const c = around((mid + d + 360) % 360); if (part({ interp: 'smooth', space: 'oklab', stops: c.map((x, k) => ({ p: k / 4, c: x })) }) === i) return c; } return around(mid);
 }
 
-// The collection as it shows and exports. By hue is only a view: `ids` keeps your own order and is never sorted.
-export const byHue = () => V.order === 'hue';
+// The collection as it shows and exports. By hue and random are only views: `ids` keeps your own order and is never sorted.
+export const byHue = () => V.order === 'hue', byMix = () => V.order === 'random', view = () => byHue() || byMix();
 export function lined() {
-  const L = coll().ids; if (!byHue()) return [...L]; const h = new Map(L.map(id => { const x = strongest(by(id)); return [id, x < 0 ? 999 : x]; }));
+  const c = coll(), L = c.ids; if (byMix()) return mixed(c); if (!byHue()) return [...L]; const h = new Map(L.map(id => { const x = strongest(by(id)); return [id, x < 0 ? 999 : x]; }));
   return [...L].sort((a, b) => h.get(a) - h.get(b));
+}
+// The kept shuffle, matched to what is in the collection now: new ones go last.
+export const mixed = c => { const m = c.mix || [], has = new Set(c.ids), old = new Set(m); return [...m.filter(id => has.has(id)), ...c.ids.filter(id => !old.has(id))]; };
+
+// How alike two gradients look in a list, 0 to 1: mostly their strongest color (grey is a color of its own), then the whole ramp.
+function alike(a, b) {
+  const x = strongest(a), y = strongest(b), d = Math.abs(x - y), hue = x < 0 && y < 0 ? 1 : x < 0 || y < 0 ? 0 : Math.max(0, 1 - Math.min(d, 360 - d) / 75); return .75 * hue + .25 * Math.max(0, 1 - apart(a, b) / .25);
+}
+// A random order that keeps lookalikes apart: starts from a plain shuffle, then swaps pairs as long as that puts more distance between them.
+const NEAR = [0, 1, .45, .2]; // how much it matters 1, 2 and 3 places away
+export function shuffle(ids, last = []) {
+  const n = ids.length, G = ids.map(by), sim = G.map(a => G.map(b => alike(a, b) ** 2)); let L;
+  for (let go = 0; go < 9; go++) {
+    L = ids.map((_, i) => i); for (let i = n - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [L[i], L[j]] = [L[j], L[i]]; }
+    const cost = i => { let s = 0; for (let d = 1; d < 4; d++) { if (i >= d) s += NEAR[d] * sim[L[i]][L[i - d]]; if (i + d < n) s += NEAR[d] * sim[L[i]][L[i + d]]; } return s; };
+    for (let k = 0; k < n * 80 && n > 3; k++) { const i = Math.floor(Math.random() * n), j = Math.floor(Math.random() * n), was = cost(i) + cost(j); [L[i], L[j]] = [L[j], L[i]]; if (cost(i) + cost(j) > was) [L[i], L[j]] = [L[j], L[i]]; }
+    if (L.some((x, i) => ids[x] !== last[i])) break; // never the order it had
+  }
+  return L.map(i => ids[i]);
 }

@@ -10,7 +10,7 @@ import * as vw from './js/views.js';
 import * as bd from './js/builder.js';
 import { gaps, picked, startFor } from './js/gaps.js';
 import { same, twins, once } from './js/auto.js';
-import { byHue, lined, part, fillFor, hueName } from './js/hue.js';
+import { byHue, byMix, view, lined, mixed, shuffle, part, fillFor, hueName } from './js/hue.js';
 
 const app = $('#app'), root = document.documentElement;
 
@@ -20,12 +20,14 @@ function settle() { // keeps the selection on something that exists
   if (S.scene === 'build' && !by(S.sel)) S.scene = 'catalog'; if (S.scene === 'full' && !by(S.sel)) S.scene = 'catalog'; const g = by(S.sel); if (g) S.stop = cl(S.stop, 0, g.stops.length - 1);
 }
 function draw() {
-  settle(); S.line = lined(); const s = S.scene; if (s !== 'add' && im.pic()) im.clear(); if (s !== 'build') bd.closeCurve(); root.dataset.theme = V.theme;
+  settle(); if (!dr) keepMix(); S.line = lined(); const s = S.scene; if (s !== 'add' && im.pic()) im.clear(); if (s !== 'build') bd.closeCurve(); root.dataset.theme = V.theme;
   put(app, vw.topBar() + (s === 'build' ? bd.builder() : s === 'cull' ? vw.cull() : s === 'compare' ? vw.compare() : s === 'gaps' ? gaps() : vw.catalog()) + (s === 'add' ? vw.addPanel() : s === 'export' ? vw.exportPanel() : s === 'full' ? vw.preview() : ''));
   for (const i of $$('input:not([type=file]),textarea', app)) { if (i === document.activeElement && i.id !== 'out') continue; const v = i.id === 'out' ? FORMATS[V.fmt].out(vw.exportIds()) : i.id === 'pb' ? S.paste : i.getAttribute('value') || ''; if (i.value !== v) i.value = v; }
   const c = $('#pic'), m = im.pic(); if (c && c._pic !== m) { c.getContext('2d').putImageData(m, 0, 0); c._pic = m; }
   bd.redrawCurve(); if (!dr) st.save();
 }
+// A collection seen in random order for the first time gets its shuffle here. After that it only follows what comes in and goes out.
+function keepMix() { for (const c of D.colls) if (c.mix) c.mix = mixed(c); const c = coll(); if (byMix() && !c.mix?.length && c.ids.length) c.mix = shuffle(c.ids, c.ids); }
 const show = id => requestAnimationFrame(() => $('.t.sel')?.scrollIntoView({ block: 'nearest' }));
 
 /* ---- actions, named by data-a="name:argument:argument" ---- */
@@ -49,14 +51,16 @@ function fill(i) { const g = make(fillFor(i)), c = coll(); snap(); const id = ha
 let asked = false; const keep = () => { if (!asked) { asked = true; navigator.storage?.persist?.().catch(() => { }); } }; // asks the browser not to clear the library
 const byRank = () => { const L = lined(), r = id => { const i = L.indexOf(id); return i < 0 ? 1e6 : i; }; S.cmp.sort((a, b) => r(a) - r(b)); };
 const near = () => (S.scene === 'gaps' ? picked() : S.scene === 'catalog' ? vw.groups().flatMap(f => f.list) : []).map(g => g.id);
+// Undo and redo. When all that changed is a shuffle, it comes into view, so you can see what happened.
+function travel(go) { const all = () => JSON.stringify(D, (k, v) => k === 'mix' ? undefined : v), a = all(), m = D.colls.map(c => String(c.mix)); if (!go()) return false; if (a === all()) { const c = D.colls.find((c, i) => String(c.mix) !== m[i]); if (c) { V.coll = c.id; V.order = 'random'; } } return true; }
 const A = {
   none() { }, scene(x) { if (x === 'catalog' && (S.scene === 'build' || S.scene === 'full') && S.from) { x = S.from; S.from = ''; } else if (x === 'build' || x === 'full') from(); if (x === 'cull') vw.makeQueue(); if (x !== 'catalog' && V.view === 'archive' && x !== 'full' && x !== 'build') V.view = 'all'; if (x === 'build') { if (!cur()) return; S.stop = 0; opened(); } if (x === 'compare') { byRank(); if (S.cmp.length && !S.cmp.includes(S.sel)) S.sel = S.cmp[0]; } S.scene = x; },
   export() { S.scope = 'coll'; S.scene = 'export'; }, theme() { V.theme = V.theme === 'dark' ? 'light' : 'dark'; }, menu(x) { S.menu = S.open === x ? '' : x; },
-  undo() { bd.closeCurve(); say(st.undo() ? 'Undone' : 'Nothing to undo'); if (coll().id !== V.coll) V.coll = S.back || coll().id; byRank(); }, redo() { bd.closeCurve(); say(st.redo() ? 'Redone' : 'Nothing to redo'); byRank(); },
+  undo() { bd.closeCurve(); say(travel(st.undo) ? 'Undone' : 'Nothing to undo'); if (coll().id !== V.coll) V.coll = S.back || coll().id; byRank(); }, redo() { bd.closeCurve(); say(travel(st.redo) ? 'Redone' : 'Nothing to redo'); byRank(); },
   // catalog
   sel(id) { S.sel = id; }, view(x) { V.view = x; const L = vw.shown(); if (!L.some(g => g.id === S.sel)) S.sel = L[0]?.id || S.sel; }, group(x) { V.group = x; }, tag(...t) { t = t.join(':'); S.tag = S.tag === t ? '' : t; },
   star(id, k) { snap(); if (D.stars[id] === +k) delete D.stars[id]; else D.stars[id] = +k; },
-  collect() { if (!cur()) return; const c = coll(), i = c.ids.indexOf(S.sel); snap(); if (i >= 0) { c.ids.splice(i, 1); say(`Taken out of ${c.name}`); } else { st.unarchive(S.sel); c.ids.push(S.sel); say(`Number ${lined().indexOf(S.sel) + 1} in ${c.name}${byHue() ? ' by hue, last in your order' : ''}`); } },
+  collect() { if (!cur()) return; const c = coll(), i = c.ids.indexOf(S.sel); snap(); if (i >= 0) { c.ids.splice(i, 1); say(`Taken out of ${c.name}`); } else { st.unarchive(S.sel); c.ids.push(S.sel); say(`Number ${lined().indexOf(S.sel) + 1} in ${c.name}${byHue() ? ' by hue, last in your order' : byMix() ? ', last until you shuffle again' : ''}`); } },
   arch() { if (!cur()) return; const L = near(), i = L.indexOf(S.sel), was = isArch(S.sel), next = L[i + 1] || L[i - 1]; snap(); if (was) st.unarchive(S.sel); else st.archive([S.sel]); say(was ? 'Back in the catalog' : 'Archived. Undo brings it back'); if (next) S.sel = next; show(); },
   remove() { if (!cur()) return; const L = near(), i = L.indexOf(S.sel), t = label(cur()); snap(); st.remove(S.sel); S.sel = L[i + 1] || L[i - 1] || ''; say(`Deleted ${t}. Undo brings it back`); show(); },
   dedupe() { const n = st.dedupe(twins(all().filter(g => !isArch(g.id)))); say(`Removed ${n} ${n > 1 ? 'duplicates' : 'duplicate'}. Undo brings ${n > 1 ? 'them' : 'it'} back`); },
@@ -65,7 +69,8 @@ const A = {
     S.gap = ''; const [id] = st.add([make(startFor(k))]); keep(); build(id); S.stop = 1; if (V.scope === 'coll') say(`Space puts it in ${coll().name}`); }, gapscope(x) { V.scope = x; },
   mark() { const i = S.cmp.indexOf(S.sel); if (i >= 0) S.cmp.splice(i, 1); else if (!cur() || isArch(S.sel)) return; else if (S.cmp.length > 3) say('Four is the most you can compare'); else S.cmp.push(S.sel); }, clear() { S.cmp = []; if (S.scene === 'compare') S.scene = 'catalog'; }, uncmp(id) { S.cmp = S.cmp.filter(x => x !== id); },
   // collections
-  sort(x) { V.order = x; }, bar(i) { if (!coll().ids.some(id => part(by(id)) === +i)) { fill(+i); return; } S.bar = S.bar === +i ? -1 : +i; if (S.bar >= 0) requestAnimationFrame(() => $('.slot:not(.off)')?.scrollIntoView({ block: 'nearest' })); },
+  sort(x) { const c = coll(); if (x === 'random' && byMix() && c.ids.length > 1) { snap(); c.mix = shuffle(c.ids, lined()); } V.order = x; },
+  keepmix() { const c = coll(); if (!byMix()) return; snap(); c.ids = lined(); V.order = 'mine'; say('This is your order now. Undo brings the old one back'); }, bar(i) { if (!coll().ids.some(id => part(by(id)) === +i)) { fill(+i); return; } S.bar = S.bar === +i ? -1 : +i; if (S.bar >= 0) requestAnimationFrame(() => $('.slot:not(.off)')?.scrollIntoView({ block: 'nearest' })); },
   coll(id) { V.coll = id; S.bar = -1; }, async newcoll() { const n = await ask('New collection', '', 'create'); if (!n) return; snap(); const id = st.uid(); D.colls.push({ id, name: n, ids: [] }); V.coll = id; },
   async renamecoll() { const c = coll(), n = await ask('Rename collection', c.name, 'rename'); if (n) { snap(); coll().name = n; } }, delcoll() { if (D.colls.length < 2) return; const c = coll(); snap(); D.colls.splice(D.colls.indexOf(c), 1); V.coll = D.colls[0].id; say(`Deleted ${c.name}. Its gradients are still in the catalog`); },
   // cull and compare
@@ -98,7 +103,7 @@ const A = {
 };
 const locked = () => say('Switch to my order to move things');
 function moveCmp(i, j) { // the collection takes over the new order, in the places these already held
-  if (i < 0 || j < 0 || j >= S.cmp.length || i === j) return; if (S.cdrag == null && !byHue()) snap(); S.cmp.splice(j, 0, S.cmp.splice(i, 1)[0]); if (byHue()) return; // your order isn't showing, so it stays
+  if (i < 0 || j < 0 || j >= S.cmp.length || i === j) return; if (S.cdrag == null && !view()) snap(); S.cmp.splice(j, 0, S.cmp.splice(i, 1)[0]); if (view()) return; // your order isn't showing, so it stays
   const L = coll().ids, m = S.cmp.filter(x => L.includes(x)), at = m.map(x => L.indexOf(x)).sort((a, b) => a - b); at.forEach((p, k) => L[p] = m[k]);
 }
 const act = async (k, ...r) => { if (!A[k]) return; S.open = S.menu; S.menu = ''; const p = A[k](...r); draw(); if (p?.then) { await p; draw(); } };
@@ -147,7 +152,7 @@ document.addEventListener('keydown', e => {
   if ((e.ctrlKey || e.metaKey) && (k === 'z' || k === 'y') && !typing(t)) { e.preventDefault(); act(k === 'y' || e.shiftKey ? 'redo' : 'undo'); return; }
   if (typing(t)) { if (k === 'enter' && t.tagName === 'INPUT') { t.blur(); } else if (k === 'escape') { if (t.id !== 'nm' && t.id !== 'q') t.value = t.getAttribute('value') || ''; t.blur(); } return; }
   if (e.ctrlKey || e.metaKey || e.altKey || t.closest?.('#curve')) return;
-  const grip = t.closest?.('.grip'); if (grip && (k === 'arrowup' || k === 'arrowdown')) { e.preventDefault(); if (byHue()) { locked(); return; } const L = coll().ids, i = +grip.dataset.g, j = i + (k === 'arrowup' ? -1 : 1); if (L[j]) { snap(); [L[i], L[j]] = [L[j], L[i]]; draw(); $$('.grip')[j]?.focus(); } return; }
+  const grip = t.closest?.('.grip'); if (grip && (k === 'arrowup' || k === 'arrowdown')) { e.preventDefault(); if (view()) { locked(); return; } const L = coll().ids, i = +grip.dataset.g, j = i + (k === 'arrowup' ? -1 : 1); if (L[j]) { snap(); [L[i], L[j]] = [L[j], L[i]]; draw(); $$('.grip')[j]?.focus(); } return; }
   const f = onKey(k, e); if (!f) return; e.preventDefault(); if (t !== document.body) t.blur?.(); f();
 });
 document.addEventListener('keyup', e => { if (e.key.toLowerCase() === 'b' && S.before) { S.before = false; draw(); } });
@@ -212,15 +217,15 @@ function move(e) {
   else if (k === 'tile' || k === 'slot') moveToList(e); else if (k === 'cmp') { const C = $$('.ci').map(q => q.getBoundingClientRect()); let j = C.findIndex(b => V.lay === 'stack' ? e.clientY < b.bottom : e.clientX < b.right); if (j < 0) j = C.length - 1; if (j !== S.cdrag) { moveCmp(S.cdrag, j); S.cdrag = j; } }
 }
 function moveToList(e) { // a tile or a row over the ranked list takes its place there while you drag
-  const L = coll().ids, ol = $('.slots'), hue = byHue(); if (!ol) return; const r = ol.getBoundingClientRect(), inside = e.clientX > r.left - 10 && e.clientX < r.right + 10 && e.clientY > r.top - 20 && e.clientY < r.bottom + 20, i = L.indexOf(dr.id);
-  if (inside || dr.k === 'slot') { let j = $$('.slot', ol).findIndex(q => e.clientY < q.getBoundingClientRect().bottom); if (j < 0 || hue) j = L.length; if (i >= 0) { j = Math.min(j, L.length - 1); if (i !== j && !hue) L.splice(j, 0, L.splice(i, 1)[0]); } else L.splice(j, 0, dr.id); S.drag = lined().indexOf(dr.id); } else if (!dr.had && i >= 0) { L.splice(i, 1); S.drag = null; }
+  const L = coll().ids, ol = $('.slots'), fixed = view(); if (!ol) return; const r = ol.getBoundingClientRect(), inside = e.clientX > r.left - 10 && e.clientX < r.right + 10 && e.clientY > r.top - 20 && e.clientY < r.bottom + 20, i = L.indexOf(dr.id);
+  if (inside || dr.k === 'slot') { let j = $$('.slot', ol).findIndex(q => e.clientY < q.getBoundingClientRect().bottom); if (j < 0 || fixed) j = L.length; if (i >= 0) { j = Math.min(j, L.length - 1); if (i !== j && !fixed) L.splice(j, 0, L.splice(i, 1)[0]); } else L.splice(j, 0, dr.id); S.drag = lined().indexOf(dr.id); } else if (!dr.had && i >= 0) { L.splice(i, 1); S.drag = null; }
   if (dr.k === 'tile') ghost.style.cssText = `display:${inside ? 'none' : 'block'};left:${e.clientX + 8}px;top:${e.clientY - 30}px;${down(dr.id)}`;
 }
 document.addEventListener('pointermove', e => {
   if (!dr) return;
   if (dr.wait) {
     if (Math.hypot(e.clientX - dr.x, e.clientY - dr.y) < 4) return; dr.wait = false; drag.done = true;
-    if (dr.k === 'slot' && byHue()) { dr = null; locked(); return; }
+    if (dr.k === 'slot' && view()) { dr = null; locked(); return; }
     if (!dr.snapped) { snap(); if (dr.k === 'cmp') S.cdrag = +dr.a; else { dr.id = dr.k === 'slot' ? coll().ids[dr.a] : dr.a; dr.had = coll().ids.includes(dr.id); if (isArch(dr.id)) { dr = null; return; } S.sel = dr.id; } }
   }
   dr.e = e; if (dr.k === 'path') move(e); if (frame) return; frame = requestAnimationFrame(() => { frame = 0; if (!dr?.e) return; if (dr.k !== 'path') move(dr.e); draw(); });
